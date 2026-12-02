@@ -222,3 +222,8 @@ Artisan::command('perf:warm', function () {
 Schedule::command('perf:warm')
     ->everyTenMinutes()
     ->withoutOverlapping(8);
+
+/* W246 MIXXTUNE_DISK_ALARM: every hour - is the server disk filling up? (80% -> bell + e-mail once a day, 90% -> every 3 hours) */
+Schedule::command('disk:check')
+    ->hourlyAt(7)
+    ->withoutOverlapping(10);
