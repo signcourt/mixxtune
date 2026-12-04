@@ -15,9 +15,12 @@ const SEG = { active: 'bg-emerald-500', idle: 'bg-amber-400', break: 'bg-blue-40
 const SEG_LABEL = { active: 'Working', idle: 'Inactive', break: 'Break', off: 'No signal (page closed / logged out)' };
 const DAY = { green: 'bg-emerald-100 text-emerald-800', yellow: 'bg-amber-100 text-amber-800', red: 'bg-rose-100 text-rose-800' };
 
-export default function WorkTime({ date, today, isToday, rows = [], targetHours = 8, askAfter = 120, answerWithin = 60 }) {
+export default function WorkTime({ date, today, isToday, rows = [], targetHours = 8, lunch = null, askAfter = 120, answerWithin = 60 }) {
     const [open, setOpen] = useState(null);
     const [hours, setHours] = useState(targetHours);
+    /* W253: lunch break for everybody */
+    const [lunchAt, setLunchAt] = useState(lunch?.at || '');
+    const [lunchMin, setLunchMin] = useState(lunch?.minutes || 30);
 
     /* today's numbers refresh by themselves */
     useEffect(() => {
@@ -54,6 +57,18 @@ export default function WorkTime({ date, today, isToday, rows = [], targetHours 
                     </form>
                 </div>
 
+                <form onSubmit={(e) => { e.preventDefault(); router.post('/office/admin/worktime/lunch', { at: lunchAt, minutes: lunchMin }, { preserveScroll: true }); }} className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-sm">
+                    <span className="font-bold text-slate-900">🍽️ Lunch break</span>
+                    every day at
+                    <input type="time" value={lunchAt} onChange={(e) => setLunchAt(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm" />
+                    for
+                    <input type="number" min="5" max="180" value={lunchMin} onChange={(e) => setLunchMin(e.target.value)} className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-sm" />
+                    minutes
+                    <button className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-700">Save</button>
+                    {lunch && <button type="button" onClick={() => { setLunchAt(''); router.post('/office/admin/worktime/lunch', { at: '', minutes: 0 }, { preserveScroll: true }); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Remove</button>}
+                    <span className="text-xs text-slate-500">{lunch ? `Now: ${lunch.from} – ${lunch.to}. At that time every staff screen shows "Lunch break" in the centre, and it is break time for everybody — confirmed or not.` : 'Not set.'}</span>
+                </form>
+
                 <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
                     <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-emerald-500" />Green: working (keyboard / mouse in use)</span>
                     <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-amber-400" />Yellow: inactive (no activity for {Math.round(askAfter / 60)} min and no answer in {answerWithin}s)</span>
@@ -78,6 +93,7 @@ export default function WorkTime({ date, today, isToday, rows = [], targetHours 
                                     </div>
                                     <div className="text-xs text-slate-500">
                                         {s.first ? `${s.first} – ${s.last}` : 'No login on this day'}
+                                        {s.first && (!isToday || s.live === 'off') ? ` · stopped at ${s.last} (computer off, page closed or logged out)` : ''}
                                         {s.mode ? ` · ${s.mode === 'system' ? 'whole-computer check' : 'this page only (permission not given)'}` : ''}
                                     </div>
                                 </div>
@@ -110,7 +126,7 @@ export default function WorkTime({ date, today, isToday, rows = [], targetHours 
                                                         <tr key={i}>
                                                             <td className="p-2 font-mono">{g.from}</td>
                                                             <td className="p-2 font-mono">{g.to}</td>
-                                                            <td className="p-2"><span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${SEG[g.state]}`} />{SEG_LABEL[g.state]}</td>
+                                                            <td className="p-2"><span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${SEG[g.state]}`} />{g.lunch ? 'Lunch break (not at the computer)' : SEG_LABEL[g.state]}</td>
                                                             <td className="p-2 text-right font-mono">{hms(g.seconds)}</td>
                                                         </tr>
                                                     ))}

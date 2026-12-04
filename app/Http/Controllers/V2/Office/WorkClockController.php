@@ -69,6 +69,7 @@ class WorkClockController extends Controller
             'isToday' => $date === $today,
             'rows' => $rows,
             'targetHours' => round(WorkClock::targetSeconds() / 3600, 2),
+            'lunch' => ($l = WorkClock::lunch($date)) ? ['at' => $l[2], 'minutes' => $l[3], 'from' => $l[0]->format('h:i A'), 'to' => $l[1]->format('h:i A')] : null,
             'askAfter' => WorkClock::ASK_AFTER,
             'answerWithin' => WorkClock::ANSWER_WITHIN,
         ]);
@@ -82,5 +83,32 @@ class WorkClockController extends Controller
         FinanceAudit::log('office.daily_hours', 'Office: work time for a full day set to '.$data['hours'].' hours.', []);
 
         return back()->with('success', 'Saved: a full day is '.$data['hours'].' hours of active work.');
+    }
+
+    /* W253: the lunch break for everybody - at that time every staff screen shows it and the time is break time */
+    public function lunch(Request $request, PermissionService $permissions, SystemSettingService $settings): RedirectResponse
+    {
+        abort_unless($permissions->role($request->user()) === 'super_admin', 403);
+        $data = $request->validate([
+            'at' => ['nullable', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
+            'minutes' => ['nullable', 'integer', 'min:0', 'max:180'],
+        ]);
+        $at = (string) ($data['at'] ?? '');
+        $mins = (int) ($data['minutes'] ?? 0);
+        if ($at !== '' && $mins < 5) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['minutes' => 'A lunch break is at least 5 minutes.']);
+        }
+        if ($at === '') {
+            $settings->set('office.lunch_start', '', 'office', 'string');
+            $settings->set('office.lunch_minutes', 0, 'office', 'string');
+            FinanceAudit::log('office.lunch', 'Office: lunch break removed.', []);
+
+            return back()->with('success', 'Lunch break removed.');
+        }
+        $settings->set('office.lunch_start', $at, 'office', 'string');
+        $settings->set('office.lunch_minutes', $mins, 'office', 'string');
+        FinanceAudit::log('office.lunch', 'Office: lunch break set to '.$at.' for '.$mins.' minutes.', []);
+
+        return back()->with('success', 'Lunch break saved: every day at '.Carbon::parse($at)->format('h:i A').' for '.$mins.' minutes. It shows on every staff screen at that time.');
     }
 }

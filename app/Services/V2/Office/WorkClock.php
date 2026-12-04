@@ -51,6 +51,34 @@ class WorkClock
         return (int) round(max(1, min(16, $h)) * 3600);
     }
 
+    /* W253: the lunch break the Super Admin set - [start, end] of that day as moments, or null when none is set */
+    public static function lunch(?string $date = null): ?array
+    {
+        try {
+            $s = app(SystemSettingService::class);
+            $at = trim((string) $s->get('office.lunch_start', ''));
+            $mins = (int) $s->get('office.lunch_minutes', 0);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $at) || $mins < 5) {
+            return null;
+        }
+        $start = Carbon::parse(($date ?: Carbon::now(self::TZ)->toDateString()).' '.$at.':00', self::TZ);
+
+        return [$start, $start->copy()->addMinutes(min(180, $mins)), $at, min(180, $mins)];
+    }
+
+    private function lunchInfo(): array
+    {
+        $l = self::lunch();
+        if (!$l) {
+            return ['lunch' => null];
+        }
+
+        return ['lunch' => ['start' => $l[0]->timestamp, 'end' => $l[1]->timestamp, 'from' => $l[0]->format('h:i A'), 'to' => $l[1]->format('h:i A')]];
+    }
+
     /** one beat from the open page */
     public function beat(User $user, string $state, int $back = 0, string $mode = 'page'): array
     {
@@ -63,7 +91,9 @@ class WorkClock
         if ($att->clock_out_at) {
             return ['tracking' => false] + $this->config();
         }
-        if ($att->on_break) {
+        $lunch = self::lunch($date);
+        if ($att->on_break || ($lunch && now()->betweenIncluded($lunch[0], $lunch[1]))) {
+            /* W253: lunch time is break time for everybody, confirmed or not */
             $state = 'break';
         } elseif (!in_array($state, ['active', 'idle'], true)) {
             $state = 'active';
@@ -108,7 +138,7 @@ class WorkClock
 
     public function config(): array
     {
-        return ['ask_after' => self::ASK_AFTER, 'answer_within' => self::ANSWER_WITHIN];
+        return ['ask_after' => self::ASK_AFTER, 'answer_within' => self::ANSWER_WITHIN, 'now' => now()->timestamp] + $this->lunchInfo();
     }
 
     /** the whole day of one staff member */
@@ -116,6 +146,8 @@ class WorkClock
     {
         $rows = DB::table('office_activity_segments')->where('user_id', $userId)->where('work_date', $date)->orderBy('started_at')->orderBy('id')->get();
         $sum = ['active' => 0, 'idle' => 0, 'break' => 0];
+        $lunch = self::lunch($date);
+        $fmt = fn (Carbon $c) => $c->copy()->timezone(self::TZ)->format('h:i:s A');
         $list = [];
         $gap = 0;
         $prevEnd = null;
@@ -131,9 +163,26 @@ class WorkClock
             if ($prevEnd && $s->gt($prevEnd)) {
                 $g = (int) $prevEnd->diffInSeconds($s, true);
                 if ($g > 5) {
-                    $gap += $g;
-                    if ($withList) {
-                        $list[] = ['state' => 'off', 'from' => $prevEnd->copy()->timezone(self::TZ)->format('h:i:s A'), 'to' => $s->copy()->timezone(self::TZ)->format('h:i:s A'), 'seconds' => $g, 'from_ts' => $prevEnd->timestamp, 'to_ts' => $s->timestamp];
+                    /* W253: the part of a hole that lies in the lunch break is break time, the rest is "no signal" */
+                    $parts = [['off', $prevEnd->copy(), $s->copy()]];
+                    if ($lunch && $prevEnd->lt($lunch[1]) && $s->gt($lunch[0])) {
+                        $a = $prevEnd->gt($lunch[0]) ? $prevEnd->copy() : $lunch[0]->copy();
+                        $b = $s->lt($lunch[1]) ? $s->copy() : $lunch[1]->copy();
+                        $parts = [['off', $prevEnd->copy(), $a], ['break', $a, $b], ['off', $b, $s->copy()]];
+                    }
+                    foreach ($parts as [$what, $from, $to]) {
+                        $n = $to->gt($from) ? (int) $from->diffInSeconds($to, true) : 0;
+                        if ($n <= 0) {
+                            continue;
+                        }
+                        if ($what === 'off') {
+                            $gap += $n;
+                        } else {
+                            $sum['break'] += $n;
+                        }
+                        if ($withList) {
+                            $list[] = ['state' => $what, 'from' => $fmt($from), 'to' => $fmt($to), 'seconds' => $n, 'from_ts' => $from->timestamp, 'to_ts' => $to->timestamp, 'lunch' => $what === 'break'];
+                        }
                     }
                 }
             }

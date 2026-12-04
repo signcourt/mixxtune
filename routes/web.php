@@ -3569,3 +3569,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/office/admin/worktime', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'index'])->name('v2.office.admin.worktime');
     Route::post('/office/admin/worktime/target', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'target'])->middleware('throttle:30,1')->name('v2.office.admin.worktime.target');
 });
+
+/* W253 MIXXTUNE_WORK_CLOCK: the Super Admin sets the lunch break for everybody */
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::post('/office/admin/worktime/lunch', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'lunch'])->middleware('throttle:30,1')->name('v2.office.admin.worktime.lunch');
+});

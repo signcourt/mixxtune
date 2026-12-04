@@ -1,11 +1,15 @@
 import axios from 'axios';
+import { router } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /*
  * W251 MIXXTUNE_WORK_CLOCK
  * Runs on every page of an office staff member, from login to logout.
- * - With Chrome's "idle detection" permission it knows whether the keyboard / mouse of the whole
- *   computer is in use (never what is typed). Without it, only activity inside this page counts.
+ * - Counting starts at once, with no box of ours. On the first click Chrome itself asks once
+ *   ("know when you're actively using this device"); allowed, the keyboard / mouse of the whole
+ *   computer counts (never what is typed). Until then only activity inside this page counts.
+ * - W253: at the lunch time set by the Super Admin every screen shows "Lunch break"; it is break
+ *   time for everybody, confirmed or not.
  * - No activity for a while -> a centre pop-up asks "Are you working?". No answer -> that time is inactive.
  * - Every 30 s the state is sent to the server, which keeps the day's stretches.
  */
@@ -34,14 +38,16 @@ function beep() {
 }
 
 export default function ActivityTracker() {
-    const [perm, setPerm] = useState('checking'); /* checking | prompt | system | page | unsupported */
+    const [perm, setPerm] = useState('page'); /* system | page | unsupported */
+    const [lunch, setLunch] = useState(null); /* {start, end, from, to} seconds */
+    const [lunchBox, setLunchBox] = useState(null); /* 'start' | 'end' | null */
     const [asking, setAsking] = useState(false);
     const [left, setLeft] = useState(0);
     const [state, setState] = useState('active'); /* active | idle */
     const [tot, setTot] = useState(null); /* {active, idle, break, target, tracking} */
     const [idleSince, setIdleSince] = useState(null);
 
-    const r = useRef({ lastActive: Date.now(), sysIdle: false, sysIdleAt: 0, locked: false, state: 'active', asking: false, askAt: 0, mode: 'page', ask: 120, within: 60, tracking: true, detector: null, abort: null });
+    const r = useRef({ lastActive: Date.now(), sysIdle: false, sysIdleAt: 0, locked: false, state: 'active', asking: false, askAt: 0, mode: 'page', ask: 120, within: 60, tracking: true, detector: null, abort: null, lunch: null, skew: 0, inLunch: false, asked: false });
 
     const isLeader = () => {
         const raw = ls.get(LEADER_KEY);
@@ -58,6 +64,9 @@ export default function ActivityTracker() {
         axios.post('/office/activity', { state: st, back, mode: r.current.mode }, { headers: { Accept: 'application/json' } }).then(({ data }) => {
             r.current.tracking = data.tracking !== false;
             if (data.ask_after) { r.current.ask = data.ask_after; r.current.within = data.answer_within; }
+            if (data.now) r.current.skew = data.now * 1000 - Date.now();
+            r.current.lunch = data.lunch || null;
+            setLunch(data.lunch || null);
             setTot(data);
             /* real activity on the computer keeps the login alive (the idle sign-out watches this page only) */
             if (st === 'active' && r.current.mode === 'system') {
@@ -103,29 +112,37 @@ export default function ActivityTracker() {
 
     useEffect(() => {
         let dead = false;
+        /* no box of ours: the first click or key on the page lets Chrome ask its own one-time question */
+        const firstTouch = async () => {
+            if (r.current.asked) return;
+            r.current.asked = true;
+            window.removeEventListener('pointerdown', firstTouch, true);
+            window.removeEventListener('keydown', firstTouch, true);
+            try {
+                const res = await window.IdleDetector.requestPermission();
+                if (res === 'granted' && !dead) startSystem();
+            } catch (e) { /* stays on page mode */ }
+        };
         (async () => {
             if (!('IdleDetector' in window)) { setPerm('unsupported'); return; }
+            let st = 'prompt';
             try {
-                const p = await navigator.permissions.query({ name: 'idle-detection' });
-                if (dead) return;
-                if (p.state === 'granted') startSystem();
-                else if (p.state === 'prompt') setPerm('prompt');
-                else setPerm('page');
-            } catch (e) {
-                setPerm('prompt');
+                st = (await navigator.permissions.query({ name: 'idle-detection' })).state;
+            } catch (e) { st = 'prompt'; }
+            if (dead) return;
+            if (st === 'granted') startSystem();
+            else if (st === 'prompt') {
+                window.addEventListener('pointerdown', firstTouch, true);
+                window.addEventListener('keydown', firstTouch, true);
             }
         })();
-        return () => { dead = true; try { r.current.abort?.abort(); } catch (e) { /* ignore */ } };
+        return () => {
+            dead = true;
+            window.removeEventListener('pointerdown', firstTouch, true);
+            window.removeEventListener('keydown', firstTouch, true);
+            try { r.current.abort?.abort(); } catch (e) { /* ignore */ }
+        };
     }, [startSystem]);
-
-    const allow = async () => {
-        try {
-            const res = await window.IdleDetector.requestPermission();
-            if (res === 'granted') { await startSystem(); return; }
-        } catch (e) { /* fall through */ }
-        r.current.mode = 'page';
-        setPerm('page');
-    };
 
     /* activity inside this page (always listened to; the only signal in "page" mode) */
     useEffect(() => {
@@ -143,12 +160,27 @@ export default function ActivityTracker() {
 
     /* the clock: decides idle, asks, and beats */
     useEffect(() => {
-        if (perm === 'checking' || perm === 'prompt') return undefined;
         send(r.current.state);
         const tick = window.setInterval(() => {
             const c = r.current;
             if (!c.tracking) return;
             const now = Date.now();
+            /* W253: lunch - break time for everybody; nothing is asked and nobody is marked inactive in it */
+            const srv = (now + c.skew) / 1000;
+            const inLunch = Boolean(c.lunch && srv >= c.lunch.start && srv < c.lunch.end);
+            if (inLunch !== c.inLunch) {
+                c.inLunch = inLunch;
+                setLunchBox(inLunch ? 'start' : 'end');
+                beep();
+                if (inLunch) {
+                    c.asking = false; setAsking(false);
+                    if (c.state !== 'active') { c.state = 'active'; setState('active'); setIdleSince(null); }
+                } else {
+                    c.lastActive = now; c.sysIdleAt = now;
+                }
+                send('active');
+            }
+            if (inLunch) return;
             if (c.mode === 'page') {
                 const other = Number(ls.get(LAST_KEY) || 0);
                 if (other > c.lastActive) c.lastActive = other;
@@ -172,12 +204,12 @@ export default function ActivityTracker() {
         }, 1000);
         const beat = window.setInterval(() => send(r.current.state), BEAT_MS);
         return () => { window.clearInterval(tick); window.clearInterval(beat); };
-    }, [perm, send]);
+    }, [send]);
 
     const tracking = tot?.tracking !== false;
-    const onBreak = tot?.state === 'break';
+    const onBreak = tot?.state === 'break' || r.current.inLunch;
     const dot = !tracking ? 'bg-slate-400' : onBreak ? 'bg-amber-400' : state === 'active' ? 'bg-emerald-500' : 'bg-rose-500';
-    const label = !tracking ? 'Not clocked in' : onBreak ? 'On break' : state === 'active' ? 'Working' : 'Inactive';
+    const label = !tracking ? 'Not clocked in' : r.current.inLunch ? `Lunch break till ${lunch?.to || ''}` : onBreak ? 'On break' : state === 'active' ? 'Working' : 'Inactive';
 
     return (
         <>
@@ -189,28 +221,33 @@ export default function ActivityTracker() {
                     </div>
                     {tracking && (
                         <div className="mt-0.5 text-slate-500">
-                            Worked {hm(tot.active || 0)} of {hm(tot.target || 0)} · inactive {hm(tot.idle || 0)}
+                            Worked {hm(tot.active || 0)} of {hm(tot.target || 0)} · inactive {hm(tot.idle || 0)} · break {hm(tot.break || 0)}
                         </div>
                     )}
+                    {/* W253: the break button, on every page */}
+                    {tracking && !r.current.inLunch && (
+                        <button
+                            onClick={() => router.post(tot.state === 'break' ? '/office/break/end' : '/office/break/start', {}, { preserveScroll: true, onFinish: () => send('active') })}
+                            className={`mt-1.5 w-full rounded-lg px-2 py-1 text-[11px] font-bold ${tot.state === 'break' ? 'bg-amber-500 text-white hover:bg-amber-600' : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
+                        >
+                            {tot.state === 'break' ? 'End break — back to work' : 'Take a break'}
+                        </button>
+                    )}
                     {(perm === 'page' || perm === 'unsupported') && (
-                        <div className="mt-0.5 max-w-[15rem] text-[11px] text-amber-700">Only activity on this page is counted. Use Google Chrome and allow the activity check.</div>
+                        <div className="mt-0.5 max-w-[15rem] text-[11px] text-amber-700">{perm === 'unsupported' ? 'Only activity on this page is counted. Use Google Chrome on a computer.' : 'Only activity on this page is counted until Chrome\u2019s question is answered with Allow.'}</div>
                     )}
                 </div>
             )}
 
-            {perm === 'prompt' && (
-                <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-900/60 p-4">
-                    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-                        <div className="text-lg font-bold text-slate-900">Allow the activity check</div>
+            {lunchBox && tracking && lunch && (
+                <div className="fixed inset-0 z-[97] flex items-center justify-center bg-slate-900/70 p-4">
+                    <div className="w-full max-w-sm rounded-2xl bg-white p-7 text-center shadow-2xl">
+                        <div className="text-4xl">{lunchBox === 'start' ? '🍽️' : '⏰'}</div>
+                        <div className="mt-2 text-xl font-bold text-slate-900">{lunchBox === 'start' ? 'Lunch break' : 'Lunch break is over'}</div>
                         <p className="mt-2 text-sm text-slate-600">
-                            Your office counts work time from login to logout. Chrome will ask to let Mixx Tune know when you are using this computer.
-                            It only tells us whether the keyboard and mouse are in use — never what you type, and never your screen.
+                            {lunchBox === 'start' ? `${lunch.from} – ${lunch.to}. This time is break time for everybody.` : 'Back to work — your work time is counting again.'}
                         </p>
-                        <p className="mt-2 text-sm text-slate-600">If there is no activity for 2 minutes you are asked &quot;Are you working?&quot;. No answer within 1 minute counts as inactive time.</p>
-                        <div className="mt-5 flex justify-end gap-2">
-                            <button onClick={() => { r.current.mode = 'page'; setPerm('page'); }} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Not now</button>
-                            <button onClick={allow} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Allow</button>
-                        </div>
+                        <button onClick={() => { setLunchBox(null); if (lunchBox === 'end') goActive(); }} className="mt-5 rounded-lg bg-violet-600 px-6 py-2.5 text-sm font-bold text-white hover:bg-violet-700">{lunchBox === 'start' ? 'OK, on lunch' : 'OK, I am back'}</button>
                     </div>
                 </div>
             )}

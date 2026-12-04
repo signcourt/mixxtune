@@ -123,7 +123,15 @@ class StaffOfficeController extends Controller
     public function startBreak(Request $request, PermissionService $permissions): RedirectResponse
     {
         $this->staff($request, $permissions);
+        $before = (bool) $this->office->today($request->user())->on_break;
         $this->office->startBreak($request->user());
+        /* W253: the Super Admins are told when somebody takes a break */
+        if (!$before && $permissions->role($request->user()) === 'staff') {
+            try {
+                app(StaffAlerts::class)->bell(app(StaffAlerts::class)->superAdmins(), 'office.break_started', $request->user()->name.' took a break', 'Since '.Carbon::now(OfficeService::TZ)->format('h:i A').'.', '/office/admin/worktime', 'info');
+            } catch (\Throwable) {
+            }
+        }
 
         return back();
     }
@@ -131,7 +139,17 @@ class StaffOfficeController extends Controller
     public function endBreak(Request $request, PermissionService $permissions): RedirectResponse
     {
         $this->staff($request, $permissions);
-        $this->office->endBreak($request->user());
+        $att = $this->office->today($request->user());
+        $was = (bool) $att->on_break;
+        $secsBefore = (int) $att->break_seconds;
+        $after = $this->office->endBreak($request->user());
+        if ($was && $permissions->role($request->user()) === 'staff') {
+            try {
+                $mins = max(1, (int) round(((int) $after->break_seconds - $secsBefore) / 60));
+                app(StaffAlerts::class)->bell(app(StaffAlerts::class)->superAdmins(), 'office.break_ended', $request->user()->name.' is back from a break', 'The break was '.$mins.' minute'.($mins === 1 ? '' : 's').'.', '/office/admin/worktime', 'info');
+            } catch (\Throwable) {
+            }
+        }
 
         return back();
     }
