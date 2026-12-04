@@ -111,7 +111,18 @@ class ReportRowFiller
      */
     public function persist(?int $importId = null, bool $apply = false, ?int $sinceDays = null, int $limit = 0): array
     {
-        $stats = ['scanned' => 0, 'lines' => 0, 'values' => 0, 'fields' => array_fill_keys(self::FIELDS, 0)];
+        $stats = ['scanned' => 0, 'lines' => 0, 'values' => 0, 'busy' => 0, 'fields' => array_fill_keys(self::FIELDS, 0)];
+
+        /* W264b: never queue up behind a long job (a report being published) - give up on a busy chunk after 5 s */
+        if ($apply && in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            try {
+                DB::statement('SET SESSION innodb_lock_wait_timeout = 5');
+            } catch (\Throwable $e) {
+                /* the default wait is used */
+            }
+        }
+
+        $busyInARow = 0;
 
         $query = DB::table('report_rows')
             ->whereNotNull('isrc')
@@ -130,7 +141,7 @@ class ReportRowFiller
             $query->whereIn('report_import_id', DB::table('report_imports')->where('created_at', '>=', now()->subDays($sinceDays))->select('id'));
         }
 
-        $query->select(array_merge(['id', 'isrc'], self::FIELDS))->chunkById(1000, function ($rows) use (&$stats, $apply, $limit) {
+        $query->select(array_merge(['id', 'isrc'], self::FIELDS))->chunkById(1000, function ($rows) use (&$stats, $apply, $limit, &$busyInARow) {
             $before = [];
 
             foreach ($rows as $row) {
@@ -139,8 +150,13 @@ class ReportRowFiller
 
             $this->fill($rows);
 
+            /* W264b: work out the whole chunk first, then write it and its undo record together in one short
+               transaction. If the lines are busy (a report being published holds them for a while) the chunk
+               is left for the next run instead of stopping the whole job - and never written without its record. */
             $log = [];
+            $writes = [];
             $now = now();
+            $chunk = ['lines' => 0, 'values' => 0, 'fields' => array_fill_keys(self::FIELDS, 0)];
 
             foreach ($rows as $row) {
                 $stats['scanned']++;
@@ -156,31 +172,63 @@ class ReportRowFiller
                     continue;
                 }
 
-                $stats['lines']++;
+                $chunk['lines']++;
+                $writes[$row->id] = $changes;
 
                 foreach ($changes as $field => $value) {
-                    $stats['values']++;
-                    $stats['fields'][$field]++;
+                    $chunk['values']++;
+                    $chunk['fields'][$field]++;
                     $log[] = ['report_row_id' => $row->id, 'field' => $field, 'value' => $value, 'created_at' => $now];
-                }
-
-                if ($apply) {
-                    /* written only while the field is still empty */
-                    foreach ($changes as $field => $value) {
-                        DB::table('report_rows')
-                            ->where('id', $row->id)
-                            ->where(function ($q) use ($field) {
-                                $q->whereNull($field)->orWhere($field, '');
-                            })
-                            ->update([$field => $value]);
-                    }
                 }
             }
 
-            if ($apply && $log !== []) {
-                foreach (array_chunk($log, 500) as $part) {
-                    DB::table('report_row_fills')->insert($part);
+            if ($apply && $writes !== []) {
+                try {
+                    DB::transaction(function () use ($writes, $log) {
+                        foreach ($writes as $rowId => $changes) {
+                            foreach ($changes as $field => $value) {
+                                /* written only while the field is still empty */
+                                DB::table('report_rows')
+                                    ->where('id', $rowId)
+                                    ->where(function ($q) use ($field) {
+                                        $q->whereNull($field)->orWhere($field, '');
+                                    })
+                                    ->update([$field => $value]);
+                            }
+                        }
+
+                        foreach (array_chunk($log, 500) as $part) {
+                            DB::table('report_row_fills')->insert($part);
+                        }
+                    });
+                } catch (\Illuminate\Database\QueryException $e) {
+                    $code = (int) ($e->errorInfo[1] ?? 0);
+
+                    /* 1205 = lock wait timeout, 1213 = deadlock: the lines are in use right now */
+                    if (! in_array($code, [1205, 1213], true)) {
+                        throw $e;
+                    }
+
+                    $stats['busy'] = ($stats['busy'] ?? 0) + $chunk['lines'];
+                    $chunk = ['lines' => 0, 'values' => 0, 'fields' => array_fill_keys(self::FIELDS, 0)];
+                    $busyInARow++;
+
+                    /* the whole report is in use: stop here, the next run picks it up */
+                    if ($busyInARow >= 3) {
+                        return false;
+                    }
                 }
+
+                if ($chunk['lines'] > 0) {
+                    $busyInARow = 0;
+                }
+            }
+
+            $stats['lines'] += $chunk['lines'];
+            $stats['values'] += $chunk['values'];
+
+            foreach (self::FIELDS as $field) {
+                $stats['fields'][$field] += $chunk['fields'][$field];
             }
 
             /* the look-up memory is per ISRC; keep it from growing without end on a very large run */

@@ -36,7 +36,8 @@ class ReportsFillDetails extends Command
             .' | lines completed: '.$stats['lines']
             .' | values: '.$stats['values']
             .' [upc '.$stats['fields']['upc'].', song '.$stats['fields']['track_title'].', singer '.$stats['fields']['track_artist']
-            .', album '.$stats['fields']['album_title'].', album artist '.$stats['fields']['album_artist'].']');
+            .', album '.$stats['fields']['album_title'].', album artist '.$stats['fields']['album_artist'].']'
+            .(($stats['busy'] ?? 0) > 0 ? ' | left for the next run (lines in use right now): '.$stats['busy'] : ''));
 
         return self::SUCCESS;
     }
