@@ -3533,3 +3533,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/admin/promotion/packages', [\App\Http\Controllers\V2\PromotionController::class, 'packages'])->name('v2.admin.promotion.packages');
     Route::post('/admin/promotion/packages', [\App\Http\Controllers\V2\PromotionController::class, 'savePackage'])->middleware('throttle:60,1')->name('v2.admin.promotion.packages.save');
 });
+
+/* W247 MIXXTUNE_WORK_STATION: work.mixxtune.com (also /work here) - who may do what is checked in the controller */
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/work', [\App\Http\Controllers\V2\Work\WorkController::class, 'index'])->name('v2.work.index');
+    Route::get('/work/fresh', [\App\Http\Controllers\V2\Work\WorkController::class, 'fresh'])->middleware('throttle:120,1,work-fresh')->name('v2.work.fresh');
+    Route::post('/work/steps/{step}/done', [\App\Http\Controllers\V2\Work\WorkController::class, 'done'])->whereNumber('step')->middleware('throttle:120,1')->name('v2.work.steps.done');
+    Route::post('/work/steps/{step}/pending', [\App\Http\Controllers\V2\Work\WorkController::class, 'pending'])->whereNumber('step')->middleware('throttle:120,1')->name('v2.work.steps.pending');
+    Route::post('/work/steps/{step}/still-claimed', [\App\Http\Controllers\V2\Work\WorkController::class, 'stillClaimed'])->whereNumber('step')->middleware('throttle:120,1')->name('v2.work.steps.still-claimed');
+    Route::get('/work/board', [\App\Http\Controllers\V2\Work\WorkController::class, 'board'])->name('v2.work.board');
+    Route::post('/work/jobs', [\App\Http\Controllers\V2\Work\WorkController::class, 'storeJob'])->middleware('throttle:120,1')->name('v2.work.jobs.store');
+    Route::post('/work/jobs/{job}/cancel', [\App\Http\Controllers\V2\Work\WorkController::class, 'cancelJob'])->whereNumber('job')->name('v2.work.jobs.cancel');
+    Route::post('/work/jobs/{job}/claim-date', [\App\Http\Controllers\V2\Work\WorkController::class, 'claimDate'])->whereNumber('job')->name('v2.work.jobs.claim-date');
+    Route::get('/work/channels', [\App\Http\Controllers\V2\Work\WorkController::class, 'channels'])->name('v2.work.channels');
+    Route::post('/work/channels', [\App\Http\Controllers\V2\Work\WorkController::class, 'saveChannel'])->middleware('throttle:60,1')->name('v2.work.channels.save');
+    Route::post('/work/channels/{channel}/staff', [\App\Http\Controllers\V2\Work\WorkController::class, 'addStaff'])->whereNumber('channel')->name('v2.work.channels.staff.add');
+    Route::post('/work/channels/{channel}/staff/{seat}/remove', [\App\Http\Controllers\V2\Work\WorkController::class, 'removeStaff'])->whereNumber('channel')->whereNumber('seat')->name('v2.work.channels.staff.remove');
+});

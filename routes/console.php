@@ -22,10 +22,22 @@ Artisan::command('distributor:hosts {--ready=__none__}', function () {
             }
         }
         $this->line(\App\Services\V2\ReleaseShareService::shareHost()); /* W238 share-host-list */
+        $this->line(\App\Support\WorkHost::host()); /* W247 work-host-list */
 
         return 0;
     }
     $list = array_filter(array_map('trim', explode(',', strtolower($ready))));
+    /* W247 work-host-ready: remembers whether work.mixxtune.com has its certificate */
+    try {
+        $workReady = in_array(\App\Support\WorkHost::host(), $list, true);
+        $ws = app(\App\Services\V2\SystemSettingService::class);
+        if ((bool) $ws->get('work.host_ready', false) !== $workReady) {
+            $ws->set('work.host_ready', $workReady, 'work', 'boolean');
+            $this->line('work address ready: '.($workReady ? 'yes' : 'no'));
+        }
+    } catch (\Throwable $e) {
+        report($e);
+    }
     /* W238 share-host-ready: links go to share.mixxtune.com only once its certificate works */
     try {
         $shareReady = in_array(\App\Services\V2\ReleaseShareService::shareHost(), $list, true);
@@ -226,4 +238,9 @@ Schedule::command('perf:warm')
 /* W246 MIXXTUNE_DISK_ALARM: every hour - is the server disk filling up? (80% -> bell + e-mail once a day, 90% -> every 3 hours) */
 Schedule::command('disk:check')
     ->hourlyAt(7)
+    ->withoutOverlapping(10);
+
+/* W247 MIXXTUNE_WORK_STATION: dated steps (a day before + on the day) and late steps (manager, then Super Admin) */
+Schedule::command('work:reminders')
+    ->hourlyAt(22)
     ->withoutOverlapping(10);

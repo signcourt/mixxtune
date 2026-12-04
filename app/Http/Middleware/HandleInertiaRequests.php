@@ -46,6 +46,11 @@ class HandleInertiaRequests extends Middleware
         /* W221: somebody in a distributor's tree sees that distributor's name / logo */
         $branding = app(\App\Services\V2\DistributorService::class)->brand($branding, $request->user());
 
+        /* W247: work.mixxtune.com calls itself the Work Station */
+        if (\App\Support\WorkHost::is($request)) {
+            $branding['subtitle'] = 'WORK STATION';
+        }
+
         return [
             ...parent::share($request),
 

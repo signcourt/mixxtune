@@ -755,6 +755,18 @@ const adminNavigation = (
         },
     );
 
+    /* W247 MIXXTUNE_WORK_STATION: channels, desks and song work (Manager + Super Admin) */
+    items.push({
+        id: 'work-station',
+        label: 'Work Station',
+        icon: icons.office,
+        children: [
+            { id: 'work-board', label: 'Board', href: '/work/board' },
+            { id: 'work-channels', label: 'Channels & desks', href: '/work/channels' },
+            { id: 'work-mine', label: 'Open steps', href: '/work', exact: true },
+        ],
+    });
+
     /* W127 MIXXTUNE_OFFICE: staff tasks + attendance (Super Admin only) */
     if (role === 'super_admin') {
         items.push({
@@ -779,6 +791,13 @@ const adminNavigation = (
 /* W127 MIXXTUNE_OFFICE: staff see only their office */
 const staffNavigation = () => [
     {
+        id: 'my-work', /* W247 */
+        label: 'Work Station',
+        icon: icons.office,
+        href: '/work',
+        exact: true,
+    },
+    {
         id: 'my-office',
         label: 'My Office',
         icon: icons.office,
@@ -793,6 +812,25 @@ const staffNavigation = () => [
     },
 ];
 
+/* W247 MIXXTUNE_WORK_STATION: on work.mixxtune.com the menu is the Work Station only */
+const onWorkHost = () =>
+    typeof window !== 'undefined' &&
+    /^work(-stg)?\.mixxtune\.com$/.test(window.location.hostname);
+
+const workHostNavigation = (role) => [
+    { id: 'wh-work', label: role === 'staff' ? 'My work' : 'Open steps', icon: icons.office, href: '/work', exact: true },
+    ...(role === 'staff'
+        ? [{ id: 'wh-office', label: 'Attendance & tasks', icon: icons.myOffice, href: '/office', exact: true }]
+        : [
+              { id: 'wh-board', label: 'Board', icon: icons.office, href: '/work/board' },
+              { id: 'wh-channels', label: 'Channels & desks', icon: icons.office, href: '/work/channels' },
+          ]),
+    ...(role === 'super_admin'
+        ? [{ id: 'wh-staff', label: 'Staff accounts', icon: icons.myOffice, href: '/office/admin/staff' }]
+        : []),
+    { id: 'wh-notifications', label: 'Notifications', icon: icons.notifications, href: '/notifications' },
+];
+
 export const getPanelNavigation = (
     role = 'artist'
 ) => {
@@ -800,6 +838,10 @@ export const getPanelNavigation = (
         role === 'super-admin'
             ? 'super_admin'
             : role;
+
+    if (onWorkHost() && ['staff', 'admin', 'super_admin'].includes(normalizedRole)) {
+        return workHostNavigation(normalizedRole);
+    }
 
     if (normalizedRole === 'staff') {
         return staffNavigation();

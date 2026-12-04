@@ -18,11 +18,15 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\DistributorHostContext::class,
             /* W238 MIXXTUNE_PROMO_KIT: share.mixxtune.com serves public listen pages only */
             \App\Http\Middleware\ShareHostOnly::class,
+            /* W247 MIXXTUNE_WORK_STATION: work.mixxtune.com keeps its own login */
+            \App\Http\Middleware\WorkHostContext::class,
         ]);
 
         $middleware->web(append: [
             /* W230: on a distributor's address only his own tree can be logged in */
             \App\Http\Middleware\DistributorHostGuard::class,
+            /* W247 MIXXTUNE_WORK_STATION: on work.mixxtune.com only office people, only the Work Station */
+            \App\Http\Middleware\WorkHostGuard::class,
             \App\Http\Middleware\EnsureAccountActive::class,
             \App\Http\Middleware\HandleInertiaRequests::class,
             /* W135 MIXXTUNE_IDLE_LOGOUT: sign out after idle, then e-mail OTP again */
