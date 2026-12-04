@@ -68,7 +68,11 @@ class WorkClockController extends Controller
             'today' => $today,
             'isToday' => $date === $today,
             'rows' => $rows,
-            'targetHours' => round(WorkClock::targetSeconds() / 3600, 2),
+            'targetHours' => round(WorkClock::targetSeconds($date) / 3600, 2),
+            /* W254: the office week */
+            'week' => WorkClock::week(),
+            'dayNames' => WorkClock::DAYS,
+            'shift' => ($sh = WorkClock::shift($date)) ? $sh[0]->format('h:i A').' – '.$sh[1]->format('h:i A') : null,
             'lunch' => ($l = WorkClock::lunch($date)) ? ['at' => $l[2], 'minutes' => $l[3], 'from' => $l[0]->format('h:i A'), 'to' => $l[1]->format('h:i A')] : null,
             'askAfter' => WorkClock::ASK_AFTER,
             'answerWithin' => WorkClock::ANSWER_WITHIN,
@@ -83,6 +87,31 @@ class WorkClockController extends Controller
         FinanceAudit::log('office.daily_hours', 'Office: work time for a full day set to '.$data['hours'].' hours.', []);
 
         return back()->with('success', 'Saved: a full day is '.$data['hours'].' hours of active work.');
+    }
+
+    /* W254: office hours for each day of the week (working or off, from - to) */
+    public function week(Request $request, PermissionService $permissions, SystemSettingService $settings): RedirectResponse
+    {
+        abort_unless($permissions->role($request->user()) === 'super_admin', 403);
+        $rules = ['days' => ['required', 'array']];
+        foreach (array_keys(WorkClock::DAYS) as $d) {
+            $rules['days.'.$d.'.on'] = ['required', 'boolean'];
+            $rules['days.'.$d.'.from'] = ['required', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'];
+            $rules['days.'.$d.'.to'] = ['required', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'];
+        }
+        $data = $request->validate($rules);
+        $week = [];
+        foreach (WorkClock::DAYS as $d => $name) {
+            $row = $data['days'][$d];
+            if ($row['to'] <= $row['from']) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['days' => $name.': the closing time must be after the opening time.']);
+            }
+            $week[$d] = ['on' => (bool) $row['on'], 'from' => $row['from'], 'to' => $row['to']];
+        }
+        $settings->set('office.week', json_encode($week), 'office', 'string');
+        FinanceAudit::log('office.week', 'Office hours of the week changed.', ['week' => $week]);
+
+        return back()->with('success', 'Office hours saved.');
     }
 
     /* W253: the lunch break for everybody - at that time every staff screen shows it and the time is break time */

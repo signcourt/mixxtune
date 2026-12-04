@@ -15,9 +15,13 @@ const SEG = { active: 'bg-emerald-500', idle: 'bg-amber-400', break: 'bg-blue-40
 const SEG_LABEL = { active: 'Working', idle: 'Inactive', break: 'Break', off: 'No signal (page closed / logged out)' };
 const DAY = { green: 'bg-emerald-100 text-emerald-800', yellow: 'bg-amber-100 text-amber-800', red: 'bg-rose-100 text-rose-800' };
 
-export default function WorkTime({ date, today, isToday, rows = [], targetHours = 8, lunch = null, askAfter = 120, answerWithin = 60 }) {
+export default function WorkTime({ date, today, isToday, rows = [], targetHours = 8, week = {}, dayNames = {}, shift: dayShift = null, lunch = null, askAfter = 120, answerWithin = 60 }) {
     const [open, setOpen] = useState(null);
-    const [hours, setHours] = useState(targetHours);
+    /* W254: office hours of the week */
+    const [weekOpen, setWeekOpen] = useState(false);
+    const [days, setDays] = useState(week);
+    const setDay = (d, k, v) => setDays({ ...days, [d]: { ...days[d], [k]: v } });
+    const saveWeek = () => router.post('/office/admin/worktime/week', { days }, { preserveScroll: true, onSuccess: () => setWeekOpen(false) });
     /* W253: lunch break for everybody */
     const [lunchAt, setLunchAt] = useState(lunch?.at || '');
     const [lunchMin, setLunchMin] = useState(lunch?.minutes || 30);
@@ -49,12 +53,10 @@ export default function WorkTime({ date, today, isToday, rows = [], targetHours 
                         <button onClick={() => shift(1)} disabled={isToday} className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">→</button>
                         {!isToday && <button onClick={() => go(today)} className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-700">Today</button>}
                     </div>
-                    <form onSubmit={(e) => { e.preventDefault(); router.post('/office/admin/worktime/target', { hours }, { preserveScroll: true }); }} className="flex items-center gap-2 text-sm text-slate-600">
-                        A full day =
-                        <input type="number" step="0.5" min="1" max="16" value={hours} onChange={(e) => setHours(e.target.value)} className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-sm" />
-                        hours of work
-                        <button className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Save</button>
-                    </form>
+                    <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+                        <span>{dayShift ? <>This day: <span className="font-semibold text-slate-900">{dayShift}</span> · full day = {targetHours} h of work{lunch ? ' (lunch taken out)' : ''}</> : <span className="font-semibold text-slate-900">This day is a weekly off</span>}</span>
+                        <button onClick={() => { setDays(week); setWeekOpen(true); }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-700">🗓 Office hours (week)</button>
+                    </div>
                 </div>
 
                 <form onSubmit={(e) => { e.preventDefault(); router.post('/office/admin/worktime/lunch', { at: lunchAt, minutes: lunchMin }, { preserveScroll: true }); }} className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-sm">
@@ -92,7 +94,8 @@ export default function WorkTime({ date, today, isToday, rows = [], targetHours 
                                         {!s.account_active && <span className="rounded bg-slate-200 px-1.5 text-[11px] text-slate-600">Inactive account</span>}
                                     </div>
                                     <div className="text-xs text-slate-500">
-                                        {s.first ? `${s.first} – ${s.last}` : 'No login on this day'}
+                                        {s.first ? `${s.first} – ${s.last}` : (s.holiday ? 'Weekly off' : 'No login on this day')}
+                                        {s.late ? <span className="font-semibold text-rose-600"> · came {hms(s.late)} late</span> : null}
                                         {s.first && (!isToday || s.live === 'off') ? ` · stopped at ${s.last} (computer off, page closed or logged out)` : ''}
                                         {s.mode ? ` · ${s.mode === 'system' ? 'whole-computer check' : 'this page only (permission not given)'}` : ''}
                                     </div>
@@ -102,7 +105,9 @@ export default function WorkTime({ date, today, isToday, rows = [], targetHours 
                                     <span className="font-mono text-amber-700">{hms(s.idle)}</span>
                                     <span className="font-mono text-blue-700">{hms(s.break)}</span>
                                     <span className="font-mono text-rose-700">{hms(s.off)}</span>
-                                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${DAY[s.colour]}`}>{s.left === 0 ? 'Time complete' : `${hms(s.left)} short`}</span>
+                                    {s.holiday
+                                        ? <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">Weekly off</span>
+                                        : <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${DAY[s.colour]}`}>{s.left === 0 ? 'Time complete' : `${hms(s.left)} short`}</span>}
                                 </div>
                             </button>
                             <div className="px-4 pb-4">
@@ -139,6 +144,35 @@ export default function WorkTime({ date, today, isToday, rows = [], targetHours 
                         </div>
                     );
                 })}
+                {weekOpen && (
+                    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
+                        <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+                            <div className="text-base font-bold text-slate-900">Office hours of the week</div>
+                            <p className="mt-1 text-xs text-slate-500">Tick the working days and set from – to. A day without a tick is a weekly off. A full day of work = these hours minus the lunch break.</p>
+                            <div className="mt-3 divide-y divide-slate-100">
+                                {Object.entries(dayNames).map(([d, name]) => (
+                                    <div key={d} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+                                        <label className="flex w-32 items-center gap-2 font-semibold text-slate-800">
+                                            <input type="checkbox" checked={Boolean(days[d]?.on)} onChange={(e) => setDay(d, 'on', e.target.checked)} /> {name}
+                                        </label>
+                                        {days[d]?.on ? (
+                                            <>
+                                                <input type="time" value={days[d]?.from || '10:00'} onChange={(e) => setDay(d, 'from', e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm" />
+                                                <span className="text-slate-400">to</span>
+                                                <input type="time" value={days[d]?.to || '19:00'} onChange={(e) => setDay(d, 'to', e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm" />
+                                            </>
+                                        ) : <span className="text-sm font-semibold text-slate-400">Off</span>}
+                                    </div>
+                                ))}
+                            </div>
+                            <button type="button" onClick={() => { const m = days.mon; const n = {}; Object.keys(dayNames).forEach((d) => { n[d] = days[d]?.on ? { ...days[d], from: m.from, to: m.to } : days[d]; }); setDays(n); }} className="mt-2 text-xs font-semibold text-violet-700 hover:underline">Copy Monday&apos;s time to every working day</button>
+                            <div className="mt-5 flex justify-end gap-2">
+                                <button onClick={() => setWeekOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                                <button onClick={saveWeek} className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Save</button>
+                            </div>
+                        </div>
+                    </div>
+                )}
                 <div className="text-xs text-slate-400">Columns: worked · inactive · break · no signal. Click a name for the full list of stretches. Only &quot;in use / not in use&quot; is recorded — never what is typed or shown on the screen.</div>
             </div>
         </PanelLayout>

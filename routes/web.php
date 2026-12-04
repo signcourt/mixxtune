@@ -3574,3 +3574,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/office/admin/worktime/lunch', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'lunch'])->middleware('throttle:30,1')->name('v2.office.admin.worktime.lunch');
 });
+
+/* W254 MIXXTUNE_WORK_CLOCK: office hours for each day of the week */
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::post('/office/admin/worktime/week', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'week'])->middleware('throttle:30,1')->name('v2.office.admin.worktime.week');
+});

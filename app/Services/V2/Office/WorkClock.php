@@ -40,15 +40,61 @@ class WorkClock
         return Carbon::now(self::TZ)->toDateString();
     }
 
-    public static function targetSeconds(): int
+    public const DAYS = ['mon' => 'Monday', 'tue' => 'Tuesday', 'wed' => 'Wednesday', 'thu' => 'Thursday', 'fri' => 'Friday', 'sat' => 'Saturday', 'sun' => 'Sunday'];
+
+    /* W254: the office week - for each day: working or off, and from / to. Default Mon-Sat 10:00-19:00, Sunday off. */
+    public static function week(): array
     {
+        $week = [];
+        foreach (array_keys(self::DAYS) as $d) {
+            $week[$d] = ['on' => $d !== 'sun', 'from' => '10:00', 'to' => '19:00'];
+        }
         try {
-            $h = (float) app(SystemSettingService::class)->get('office.daily_hours', 8);
+            $saved = json_decode((string) app(SystemSettingService::class)->get('office.week', ''), true);
         } catch (\Throwable $e) {
-            $h = 8;
+            $saved = null;
+        }
+        if (is_array($saved)) {
+            foreach ($week as $d => $row) {
+                $s = $saved[$d] ?? null;
+                if (is_array($s) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) ($s['from'] ?? '')) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) ($s['to'] ?? '')) && $s['to'] > $s['from']) {
+                    $week[$d] = ['on' => (bool) ($s['on'] ?? false), 'from' => $s['from'], 'to' => $s['to']];
+                }
+            }
         }
 
-        return (int) round(max(1, min(16, $h)) * 3600);
+        return $week;
+    }
+
+    /** the office hours of one date: null on a weekly off, else [start, end] as moments */
+    public static function shift(?string $date = null): ?array
+    {
+        $date = $date ?: Carbon::now(self::TZ)->toDateString();
+        $key = strtolower(Carbon::parse($date, self::TZ)->format('D'));
+        $row = self::week()[$key] ?? null;
+        if (!$row || !$row['on']) {
+            return null;
+        }
+
+        return [Carbon::parse($date.' '.$row['from'].':00', self::TZ), Carbon::parse($date.' '.$row['to'].':00', self::TZ)];
+    }
+
+    /** work a full day asks for: the office hours of that date minus the lunch break inside them; 0 on a weekly off */
+    public static function targetSeconds(?string $date = null): int
+    {
+        $shift = self::shift($date);
+        if (!$shift) {
+            return 0;
+        }
+        $secs = (int) $shift[0]->diffInSeconds($shift[1], true);
+        $lunch = self::lunch($date);
+        if ($lunch && $lunch[0]->lt($shift[1]) && $lunch[1]->gt($shift[0])) {
+            $a = $lunch[0]->gt($shift[0]) ? $lunch[0] : $shift[0];
+            $b = $lunch[1]->lt($shift[1]) ? $lunch[1] : $shift[1];
+            $secs -= (int) $a->diffInSeconds($b, true);
+        }
+
+        return max(0, $secs);
     }
 
     /* W253: the lunch break the Super Admin set - [start, end] of that day as moments, or null when none is set */
@@ -199,7 +245,10 @@ class WorkClock
         if ($isToday && $last && $last->last_beat_at && Carbon::parse($last->last_beat_at)->diffInSeconds(now(), true) <= self::GAP) {
             $live = $last->state; /* active | idle | break */
         }
-        $target = self::targetSeconds();
+        $target = self::targetSeconds($date);
+        $shift = self::shift($date);
+        $firstAt = $first ? Carbon::parse($first->started_at) : null;
+        $late = ($shift && $firstAt && $firstAt->gt($shift[0])) ? (int) $shift[0]->diffInSeconds($firstAt, true) : 0;
 
         return [
             'active' => $sum['active'], 'idle' => $sum['idle'], 'break' => $sum['break'], 'off' => $gap,
@@ -214,6 +263,10 @@ class WorkClock
             'percent' => $target > 0 ? (int) min(100, floor(100 * $sum['active'] / $target)) : 0,
             /* green = the day's time is complete, yellow = more than half, red = less */
             'colour' => $sum['active'] >= $target ? 'green' : ($sum['active'] >= $target / 2 ? 'yellow' : 'red'),
+            /* W254 */
+            'holiday' => $shift === null,
+            'shift' => $shift ? $shift[0]->format('h:i A').' – '.$shift[1]->format('h:i A') : null,
+            'late' => $late >= 300 ? $late : 0,
             'segments' => $withList ? $list : [],
         ];
     }
@@ -232,8 +285,10 @@ class WorkClock
         foreach ($staff as $u) {
             $d = $this->day((int) $u->id, $date, false);
             if (!$d['first']) {
-                $lines[] = $u->name.': no login today.';
-                $short++;
+                $lines[] = $u->name.': '.($d['holiday'] ? 'weekly off.' : 'no login today.');
+                if (!$d['holiday']) {
+                    $short++;
+                }
 
                 continue;
             }
@@ -241,7 +296,7 @@ class WorkClock
             if (!$done) {
                 $short++;
             }
-            $lines[] = $u->name.': worked '.self::hms($d['active']).' ('.$d['first'].' – '.$d['last'].'), inactive '.self::hms($d['idle']).', break '.self::hms($d['break']).', no signal '.self::hms($d['off']).' — '.($done ? 'time complete' : self::hms($d['left']).' short');
+            $lines[] = $u->name.': worked '.self::hms($d['active']).' ('.$d['first'].' – '.$d['last'].')'.($d['late'] ? ', came '.self::hms($d['late']).' late' : '').', inactive '.self::hms($d['idle']).', break '.self::hms($d['break']).', no signal '.self::hms($d['off']).' — '.($d['holiday'] ? 'worked on a weekly off' : ($done ? 'time complete' : self::hms($d['left']).' short'));
         }
 
         return [$lines, $short, $staff->count()];

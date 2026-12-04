@@ -221,7 +221,7 @@ export default function ActivityTracker() {
                     </div>
                     {tracking && (
                         <div className="mt-0.5 text-slate-500">
-                            Worked {hm(tot.active || 0)} of {hm(tot.target || 0)} · inactive {hm(tot.idle || 0)} · break {hm(tot.break || 0)}
+                            Worked {hm(tot.active || 0)}{tot.target ? ` of ${hm(tot.target)}` : ''} · inactive {hm(tot.idle || 0)} · break {hm(tot.break || 0)}
                         </div>
                     )}
                     {/* W253: the break button, on every page */}
