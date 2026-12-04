@@ -1555,12 +1555,11 @@ class ReportImportController extends Controller
                         ->orWhere(function ($linked) {
                             $linked
                                 ->whereNotNull('financial_label.user_id')
-                                ->where(function ($u) {
-                                    $u
-                                        ->whereNull('financial_user.id')
-                                        ->orWhereNull('financial_user.account_status')
-                                        ->orWhere('financial_user.account_status', '!=', 'active');
-                                });
+                                /* W263 MIXXTUNE_INACTIVE_OWNER_HOLD: a linked account that is not active
+                                   (pending / suspended) no longer blocks approval - the publisher holds its
+                                   revenue (owner_user_inactive) until the account is active. Only a linked
+                                   user whose record is gone still blocks. */
+                                ->whereNull('financial_user.id');
                         });
                 })
                 ->count();
@@ -1598,12 +1597,11 @@ class ReportImportController extends Controller
                         ->orWhere(function ($linked) {
                             $linked
                                 ->whereNotNull('financial_artist.user_id')
-                                ->where(function ($u) {
-                                    $u
-                                        ->whereNull('financial_user.id')
-                                        ->orWhereNull('financial_user.account_status')
-                                        ->orWhere('financial_user.account_status', '!=', 'active');
-                                });
+                                /* W263 MIXXTUNE_INACTIVE_OWNER_HOLD: a linked account that is not active
+                                   (pending / suspended) no longer blocks approval - the publisher holds its
+                                   revenue (owner_user_inactive) until the account is active. Only a linked
+                                   user whose record is gone still blocks. */
+                                ->whereNull('financial_user.id');
                         });
                 })
                 ->count();

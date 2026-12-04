@@ -423,8 +423,31 @@ class ReportImportScheduledPublisher
          * - preserve existing posting metadata.
          *
          * No recoupment and no wallet mutation occurs on this path.
+         *
+         * W263 MIXXTUNE_INACTIVE_OWNER_HOLD
+         * The same hold is used when the owner HAS an account but it is not
+         * active (pending / suspended): nothing is credited, the money waits in
+         * Held revenue and the Super Admin releases it once the account is active.
+         * A linked user whose record is gone is still an error (see below).
          */
+        $w263HoldReason = null;
+
         if (! $owner->user_id) {
+            $w263HoldReason = 'owner_user_missing';
+        } else {
+            $w263OwnerUser = DB::table('users')
+                ->where('id', (int) $owner->user_id)
+                ->first(['id', 'account_status']);
+
+            if (
+                $w263OwnerUser
+                && ($w263OwnerUser->account_status ?? null) !== 'active'
+            ) {
+                $w263HoldReason = 'owner_user_inactive';
+            }
+        }
+
+        if ($w263HoldReason !== null) {
             $holdKey =
                 'report_import_posting:'
                 .$postingId;
@@ -506,7 +529,7 @@ class ReportImportScheduledPublisher
                     'metadata' =>
                         json_encode([
                             'reason' =>
-                                'owner_user_missing',
+                                $w263HoldReason,
                             'reporting_month' =>
                                 $import->reporting_month,
                         ]),
@@ -612,7 +635,7 @@ class ReportImportScheduledPublisher
                 $holdKey;
 
             $postingMetadata['unclaimed_reason'] =
-                'owner_user_missing';
+                $w263HoldReason;
 
             DB::table(
                 'report_import_postings'
