@@ -12,6 +12,7 @@ import {
 
 import PanelLayout from '@/V2/Shared/Layouts/PanelLayout';
 import { uiConfirm, uiPrompt } from '@/ui/dialog';
+import NoIsrcRows from '@/V2/Shared/Reports/NoIsrcRows';
 
 const money = (value) =>
     new Intl.NumberFormat('en-IN', {
@@ -70,6 +71,7 @@ export default function Index({
     scope = 'open',
     scopeCounts = {},
     imports = [],
+    noIsrc = null,
 }) {
     const {
         flash = {},
@@ -1521,6 +1523,9 @@ export default function Index({
                         </div>
                     </section>
                 )}
+
+                {/* W261: lines the report sent without an ISRC */}
+                <NoIsrcRows data={noIsrc} labels={labels} reportImportId={filters.report_import_id} />
 
                 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                     <div className="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">

@@ -291,9 +291,41 @@ class UnmappedRevenueController extends Controller
             );
         }
 
+        /*
+         * W261 MIXXTUNE_UNMAPPED_NO_ISRC (list)
+         * Lines whose ISRC is empty never reach the list above (it works by ISRC), yet they block the
+         * approval of their report. They are listed here by name so the Super Admin can map them by hand.
+         * Read only. Only reports still under review.
+         */
+        $noIsrcBase = DB::table('report_rows as rr')
+            ->join('report_imports as ri', 'ri.id', '=', 'rr.report_import_id')
+            ->where('rr.mapping_status', 'unmapped')
+            ->where('ri.financial_status', 'review_pending')
+            ->where(function ($q) {
+                $q->whereNull('rr.isrc')->orWhere('rr.isrc', '');
+            });
+
+        if ($reportImportId !== null && $reportImportId > 0) {
+            $noIsrcBase->where('rr.report_import_id', $reportImportId);
+        }
+
+        $noIsrc = [
+            'count' => (clone $noIsrcBase)->count(),
+            'revenue' => (float) (clone $noIsrcBase)->sum('rr.collected_revenue'),
+            'rows' => (clone $noIsrcBase)
+                ->orderByDesc('rr.collected_revenue')
+                ->orderBy('rr.id')
+                ->limit(200)
+                ->get([
+                    'rr.id', 'rr.report_import_id', 'rr.track_title', 'rr.track_artist', 'rr.album_title',
+                    'rr.label_name', 'rr.upc', 'rr.platform', 'rr.sale_month', 'rr.collected_revenue',
+                ]),
+        ];
+
         return Inertia::render(
             'V2/Admin/UnmappedRevenue/Index',
             [
+                'noIsrc' => $noIsrc,
                 'rows' => $rows,
                 'sourceImport' => $sourceImport,
                 'labels' => $labels,
@@ -3507,6 +3539,112 @@ class UnmappedRevenueController extends Controller
         }
 
         return $updated;
+    }
+
+    /*
+     * W261 MIXXTUNE_UNMAPPED_NO_ISRC (map)
+     * Gives hand-picked report lines that have NO ISRC to one label.
+     * Same money rule as applyIsrcRule(): collected revenue is never changed; earnings = collected
+     * revenue x the label's rate; a negative line is charged 100% to the owner. Only lines that are
+     * still unmapped, have an empty ISRC and belong to a report under review are touched.
+     * No mapping rule is saved - there is no code to remember.
+     */
+    public function mapRowsWithoutIsrc(Request $request)
+    {
+        $data = $request->validate([
+            'row_ids' => ['required', 'array', 'min:1', 'max:500'],
+            'row_ids.*' => ['integer', 'min:1'],
+            'catalogue_label_id' => ['required', 'integer', 'min:1'],
+            'report_import_id' => ['nullable', 'integer'],
+        ]);
+
+        $catalogueLabelId = (int) $data['catalogue_label_id'];
+        $rowIds = array_values(array_unique(array_map('intval', $data['row_ids'])));
+
+        $this->validateHierarchyTarget($catalogueLabelId, null);
+
+        $ownerId = app(\App\Services\V2\LabelHierarchyService::class)->rootLabelId($catalogueLabelId);
+        abort_unless($ownerId, 422, 'The selected label has no owner account.');
+
+        $assignedRate = DB::table('labels')->where('id', $catalogueLabelId)->value('revenue_share_percentage');
+        if ($assignedRate === null) {
+            $assignedRate = DB::table('labels')->where('id', $ownerId)->value('revenue_share_percentage');
+        }
+        /* a label without a rate would give zero earnings - refuse, the rate has to be set first */
+        if ($assignedRate === null) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'catalogue_label_id' => 'Revenue Rate is not set for the selected label. Set the Label Rate first, then map these lines.',
+            ]);
+        }
+        $assignedRate = max(0.0, min(100.0, (float) $assignedRate));
+
+        $updated = DB::transaction(function () use ($rowIds, $catalogueLabelId, $ownerId, $assignedRate) {
+            $rows = DB::table('report_rows as rr')
+                ->join('report_imports as ri', 'ri.id', '=', 'rr.report_import_id')
+                ->whereIn('rr.id', $rowIds)
+                ->where('rr.mapping_status', 'unmapped')
+                ->where('ri.financial_status', 'review_pending')
+                ->where(function ($q) {
+                    $q->whereNull('rr.isrc')->orWhere('rr.isrc', '');
+                })
+                ->select(['rr.id', 'rr.report_import_id', 'rr.collected_revenue'])
+                ->lockForUpdate()
+                ->get();
+
+            $now = now();
+            $done = 0;
+
+            foreach ($rows as $row) {
+                $collected = $row->collected_revenue !== null ? (float) $row->collected_revenue : null;
+
+                if ($collected !== null && $collected < 0) {
+                    $effectiveRate = 1.0;
+                    $earnings = round($collected, 8);
+                } elseif ($collected !== null && $assignedRate !== null) {
+                    $effectiveRate = round($assignedRate / 100, 8);
+                    $earnings = round($collected * $effectiveRate, 8);
+                } else {
+                    $effectiveRate = 0.0;
+                    $earnings = 0.0;
+                }
+
+                $done += DB::table('report_rows')
+                    ->where('id', $row->id)
+                    ->where('mapping_status', 'unmapped')
+                    ->update([
+                        'revenue_owner_type' => 'label',
+                        'revenue_owner_id' => $ownerId,
+                        'label_id' => $catalogueLabelId,
+                        'artist_id' => null,
+                        'mapping_status' => 'mapped',
+                        'mapped_at' => $now,
+                        'label_rate' => $effectiveRate,
+                        'earnings' => $earnings,
+                        'updated_at' => $now,
+                    ]);
+            }
+
+            foreach ($rows->pluck('report_import_id')->filter()->unique() as $importId) {
+                app(\App\Services\V2\ReportCurrencyResolutionService::class)->resolveForImport((int) $importId);
+            }
+
+            return $done;
+        });
+
+        \Log::info('MIXXTUNE_MAP_NO_ISRC_ROWS', [
+            'user_id' => optional($request->user())->id,
+            'row_ids' => $rowIds,
+            'catalogue_label_id' => $catalogueLabelId,
+            'owner_label_id' => $ownerId,
+            'rate' => $assignedRate,
+            'updated' => $updated,
+        ]);
+
+        if ($updated === 0) {
+            return back()->withErrors(['row_ids' => 'Nothing was mapped: these lines are already mapped, or their report is no longer under review.']);
+        }
+
+        return back()->with('success', $updated.' line'.($updated === 1 ? '' : 's').' without ISRC mapped to the label. Earnings were calculated from the label rate.');
     }
 
     private function validateHierarchyTarget(

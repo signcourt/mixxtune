@@ -897,6 +897,15 @@ Route::middleware([
             /*
              * MIXXTUNE_BULK_SELECTED_MAPPING_BACKEND_V1
              */
+            /* W261: report lines without an ISRC, mapped by hand */
+            Route::post(
+                '/unmapped-revenue/map-rows-without-isrc',
+                [
+                    \App\Http\Controllers\V2\Admin\UnmappedRevenueController::class,
+                    'mapRowsWithoutIsrc',
+                ]
+            )->name('unmapped-revenue.map-rows-without-isrc');
+
             Route::post(
                 '/unmapped-revenue/bulk-map-selected',
                 [
