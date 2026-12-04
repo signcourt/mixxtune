@@ -100,13 +100,17 @@ class OfficeAdminController extends Controller
     {
         $this->boss($request, $permissions);
         $roles = FunctionalRole::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']);
-        $staff = User::query()->where('role', 'staff')->whereNull('office_removed_at')->orderBy('name')->get(['id', 'name', 'email', 'phone', 'account_status'])
+        $staff = User::query()->where('role', 'staff')->whereNull('office_removed_at')->orderBy('name')->get(['id', 'name', 'email', 'phone', 'account_status', 'invitation_status', 'invitation_sent_at', 'password_set_at'])
             ->map(function ($u) {
                 $roleIds = DB::table('office_staff_roles')->where('user_id', $u->id)->pluck('functional_role_id');
 
                 return [
                     'id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'phone' => $u->phone,
                     'active' => $u->account_status === 'active',
+                    /* W250 */
+                    'invite' => $u->invitation_status ?: null,
+                    'invite_at' => $u->invitation_sent_at ? Carbon::parse($u->invitation_sent_at)->timezone(OfficeService::TZ)->format('d M, h:i A') : null,
+                    'password_set' => (bool) $u->password_set_at,
                     'roles' => FunctionalRole::query()->whereIn('id', $roleIds)->pluck('name'),
                     'open_tasks' => OfficeTask::query()->where('assigned_to', $u->id)->whereIn('status', OfficeTask::OPEN)->count(),
                     /* W249 desks of this person on the Work Station */
@@ -138,7 +142,17 @@ class OfficeAdminController extends Controller
         }
         FinanceAudit::log('office.staff_added', 'Office staff "'.$user->name.'" ('.$user->email.') added.', ['user_id' => $user->id]);
 
-        return back()->with('success', 'Staff added. Login: '.$user->email.'  ·  one-time password: '.$password.'  (give it to them; they get an e-mailed code at login).');
+        /* W250 invitation on add: the staff member gets an e-mail with a link and sets their own password */
+        try {
+            app(\App\Services\V2\UserInvitationService::class)->send($user);
+
+            return back()->with('success', 'Staff added. An invitation was e-mailed to '.$user->email.' — they open it, set their own password and are in. The link works for 7 days.');
+        } catch (\Throwable $e) {
+            report($e);
+            $user->forceFill(['email_verified_at' => now()])->save();
+        }
+
+        return back()->with('success', 'Staff added, but the invitation e-mail could not be sent. Login: '.$user->email.'  ·  one-time password: '.$password.'  (give it to them, or press "Send invite" later).');
     }
 
     public function setStaffRoles(Request $request, int $user, PermissionService $permissions): RedirectResponse
@@ -152,6 +166,49 @@ class OfficeAdminController extends Controller
         }
         if ($request->has('active')) {
             $u->forceFill(['account_status' => $request->boolean('active') ? 'active' : 'suspended'])->save();
+        }
+
+        return back()->with('success', 'Saved.');
+    }
+
+    /* W250 MIXXTUNE_OFFICE_STAFF_INVITE: e-mail the invitation (again). The link lets them set their own password. */
+    public function inviteStaff(Request $request, int $user, PermissionService $permissions): RedirectResponse
+    {
+        $this->boss($request, $permissions);
+        $u = User::query()->where('role', 'staff')->whereNull('office_removed_at')->findOrFail($user);
+        if ($u->account_status !== 'active') {
+            return back()->with('error', $u->name.' is inactive. Make them active first, then send the invitation.');
+        }
+        try {
+            app(\App\Services\V2\UserInvitationService::class)->send($u);
+        } catch (\Throwable $e) {
+            report($e);
+            $u->forceFill(['email_verified_at' => now()])->save();
+
+            return back()->with('error', 'The invitation e-mail to '.$u->email.' could not be sent. Check the address and try again.');
+        }
+        FinanceAudit::log('office.staff_invited', 'Invitation e-mailed to office staff "'.$u->name.'" ('.$u->email.').', ['user_id' => $u->id]);
+
+        return back()->with('success', 'Invitation e-mailed to '.$u->email.'. The link works for 7 days; they set their own password with it.');
+    }
+
+    /* W250: change a staff member's name, e-mail (their login) or phone */
+    public function updateStaff(Request $request, int $user, PermissionService $permissions): RedirectResponse
+    {
+        $this->boss($request, $permissions);
+        $u = User::query()->where('role', 'staff')->whereNull('office_removed_at')->findOrFail($user);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($u->id)],
+            'phone' => ['nullable', 'string', 'max:20'],
+        ]);
+        $old = $u->email;
+        $new = mb_strtolower($data['email']);
+        $u->forceFill(['name' => $data['name'], 'email' => $new, 'phone' => $data['phone'] ?? null])->save();
+        if ($old !== $new) {
+            FinanceAudit::log('office.staff_email_changed', 'Office staff "'.$u->name.'": login e-mail changed from '.$old.' to '.$new.'.', ['user_id' => $u->id]);
+
+            return back()->with('success', 'Saved. The login e-mail is now '.$new.' — the login code goes there. Press "Send invite" to mail them the invitation at the new address.');
         }
 
         return back()->with('success', 'Saved.');

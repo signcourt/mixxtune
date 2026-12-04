@@ -16,7 +16,7 @@ class AcceptUserInvitationController extends Controller
         $user = User::query()
             ->whereIn(
                 'role',
-                ['admin', 'label', 'artist']
+                ['admin', 'label', 'artist', 'staff' /* W250 */]
             )
             ->where(
                 'invitation_token',

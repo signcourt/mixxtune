@@ -24,8 +24,10 @@ class UserInvitationNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
+        /* W250 staff link: office staff open their invitation on the Work Station address once it is ready */
+        $workBase = ($this->role === 'staff' && \App\Support\WorkHost::ready()) ? 'https://'.\App\Support\WorkHost::host() : null;
         $acceptUrl =
-            rtrim(\App\Support\DistributorHost::urlFor($notifiable) ?? config('app.url'), '/') /* W230 */
+            rtrim($workBase ?? \App\Support\DistributorHost::urlFor($notifiable) ?? config('app.url'), '/') /* W230 */
             . '/invitation/'
             . urlencode($this->plainToken);
 
@@ -33,6 +35,7 @@ class UserInvitationNotification extends Notification
             'artist' => 'Artist',
             'label' => 'Label',
             'admin' => 'Manager',
+            'staff' => 'Office Staff', /* W250 */
             default => ucfirst($this->role),
         };
 

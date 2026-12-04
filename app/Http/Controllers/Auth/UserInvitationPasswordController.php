@@ -30,7 +30,7 @@ class UserInvitationPasswordController extends Controller
             ->where('id', $userId)
             ->whereIn(
                 'role',
-                ['admin', 'label', 'artist']
+                ['admin', 'label', 'artist', 'staff' /* W250 */]
             )
             ->first();
 
@@ -84,7 +84,7 @@ class UserInvitationPasswordController extends Controller
             ->where('id', $userId)
             ->whereIn(
                 'role',
-                ['admin', 'label', 'artist']
+                ['admin', 'label', 'artist', 'staff' /* W250 */]
             )
             ->firstOrFail();
 
@@ -136,6 +136,10 @@ class UserInvitationPasswordController extends Controller
 
             'artist' =>
                 '/artist/dashboard',
+
+            /* W250: office staff land on the Work Station */
+            'staff' =>
+                '/work',
 
             default =>
                 '/',

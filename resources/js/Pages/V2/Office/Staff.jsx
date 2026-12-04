@@ -9,6 +9,13 @@ import { uiConfirm } from '@/ui/dialog';
 export default function Staff({ staff = [], roles = [] }) {
     const [addOpen, setAddOpen] = useState(false);
     const [assignFor, setAssignFor] = useState(null);
+    /* W250: edit + invitation */
+    const [editFor, setEditFor] = useState(null);
+    const invite = async (s) => {
+        const msg = `E-mail an invitation to ${s.email}?\n\nThey open the link and set their own password (the link works for 7 days).${s.password_set ? '\n\nThey already have a password. Until they open this new link they will be asked to confirm their e-mail again.' : ''}`;
+        if (!(await uiConfirm(msg, { okText: 'Yes, send invite' }))) return;
+        router.post(`/office/admin/staff/${s.id}/invite`, {}, { preserveScroll: true });
+    };
     /* W249: Active / Inactive and Delete */
     const setActive = async (s, active) => {
         const msg = active
@@ -42,6 +49,10 @@ export default function Staff({ staff = [], roles = [] }) {
                                     <div className="min-w-0">
                                         <div className="font-semibold text-slate-900">{s.name} {/* W249 off badge moved to the right */}</div>
                                         <div className="text-xs text-slate-500">{s.email}{s.phone ? ` · ${s.phone}` : ''}</div>
+                                        {/* W250 invite line */}
+                                        <div className="text-[11px] text-slate-400">
+                                            {s.password_set ? 'Password set by them' : s.invite === 'sent' ? `Invitation e-mailed ${s.invite_at || ''} — not opened yet` : s.invite === 'password_pending' ? 'Invitation opened — password not set yet' : s.invite === 'expired' ? 'Invitation expired — send it again' : s.invite === 'failed' ? 'Invitation e-mail failed — check the address' : 'No invitation e-mailed yet'}
+                                        </div>
                                         <div className="mt-1 flex flex-wrap gap-1">
                                             {s.roles.length === 0 && <span className="text-[11px] text-slate-400">no role set</span>}
                                             {s.roles.map((r) => <span key={r} className="rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-medium text-violet-700">{r}</span>)}
@@ -51,6 +62,8 @@ export default function Staff({ staff = [], roles = [] }) {
                                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${s.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>{s.active ? 'Active' : 'Inactive'}</span>
                                         <span className="text-xs text-slate-500">{s.open_tasks} open</span>
                                         {s.active && <button onClick={() => setAssignFor(s)} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">Give task</button>}
+                                        {s.active && <button onClick={() => invite(s)} className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100">Send invite</button>}
+                                        <button onClick={() => setEditFor(s)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</button>
                                         <button onClick={() => setActive(s, !s.active)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">{s.active ? 'Make inactive' : 'Make active'}</button>
                                         <button onClick={() => remove(s)} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Delete</button>
                                     </div>
@@ -63,6 +76,7 @@ export default function Staff({ staff = [], roles = [] }) {
 
             {addOpen && <AddStaff roles={roles} onClose={() => setAddOpen(false)} />}
             {assignFor && <GiveTask staff={assignFor} onClose={() => setAssignFor(null)} />}
+            {editFor && <EditStaff staff={editFor} onClose={() => setEditFor(null)} />}
         </PanelLayout>
     );
 }
@@ -85,7 +99,21 @@ function AddStaff({ roles, onClose }) {
                     ))}
                 </div>
             </div>
-            <p className="mt-2 text-xs text-slate-500">A one-time password is shown after adding. Give it to the staff member; they also get an e-mailed code at login.</p>
+            <p className="mt-2 text-xs text-slate-500">{/* W250 add text */}An invitation is e-mailed to this address. They open the link, set their own password, and log in at work.mixxtune.com (a code is e-mailed at each login).</p>
+        </Shell>
+    );
+}
+
+/* W250: name, e-mail (their login) and phone */
+function EditStaff({ staff, onClose }) {
+    const { data, setData, post, processing, errors } = useForm({ name: staff.name || '', email: staff.email || '', phone: staff.phone || '' });
+    const submit = () => post(`/office/admin/staff/${staff.id}/update`, { preserveScroll: true, onSuccess: onClose });
+    return (
+        <Shell title={`Edit ${staff.name}`} onClose={onClose} onOk={submit} okText={processing ? 'Saving…' : 'Save'}>
+            <Field label="Full name" error={errors.name}><input value={data.name} onChange={(e) => setData('name', e.target.value)} className={inp} /></Field>
+            <Field label="Email (their login)" error={errors.email}><input value={data.email} onChange={(e) => setData('email', e.target.value)} className={inp} /></Field>
+            <Field label="Phone (optional)" error={errors.phone}><input value={data.phone} onChange={(e) => setData('phone', e.target.value)} className={inp} /></Field>
+            <p className="mt-2 text-xs text-slate-500">After changing the e-mail, press &quot;Send invite&quot; so the invitation goes to the new address. The login code is also sent there.</p>
         </Shell>
     );
 }
