@@ -3,11 +3,25 @@ import { useState } from 'react';
 import PanelLayout from '@/V2/Shared/Layouts/PanelLayout';
 import PageMessages from '@/V2/Shared/Components/PageMessages';
 import DatePicker from '@/V2/Shared/Components/DatePicker';
+import { uiConfirm } from '@/ui/dialog';
 
 /* W127 MIXXTUNE_OFFICE: staff list + add staff + give a task */
 export default function Staff({ staff = [], roles = [] }) {
     const [addOpen, setAddOpen] = useState(false);
     const [assignFor, setAssignFor] = useState(null);
+    /* W249: Active / Inactive and Delete */
+    const setActive = async (s, active) => {
+        const msg = active
+            ? `Make ${s.name} active again? They will be able to log in.`
+            : `Make ${s.name} inactive? They are logged out at once and cannot log in. Their tasks and desks are kept.`;
+        if (!(await uiConfirm(msg, { okText: active ? 'Yes, make active' : 'Yes, make inactive' }))) return;
+        router.post(`/office/admin/staff/${s.id}/active`, { active }, { preserveScroll: true });
+    };
+    const remove = async (s) => {
+        const msg = `Delete ${s.name} from the office?\n\n• ${s.open_tasks} open task(s) and all their other tasks are taken away\n• off ${s.desks ?? 0} Work Station desk(s)\n• login closed for ever, the e-mail becomes free\n\nThis cannot be undone from the screen.`;
+        if (!(await uiConfirm(msg, { okText: 'Yes, delete', danger: true }))) return;
+        router.post(`/office/admin/staff/${s.id}/remove`, {}, { preserveScroll: true });
+    };
 
     return (
         <PanelLayout role="super_admin" title="Office Staff" subtitle="Add staff, give them job roles and tasks">
@@ -26,7 +40,7 @@ export default function Staff({ staff = [], roles = [] }) {
                             {staff.map((s) => (
                                 <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                                     <div className="min-w-0">
-                                        <div className="font-semibold text-slate-900">{s.name} {!s.active && <span className="ml-1 rounded bg-slate-100 px-1.5 text-[11px] text-slate-500">off</span>}</div>
+                                        <div className="font-semibold text-slate-900">{s.name} {/* W249 off badge moved to the right */}</div>
                                         <div className="text-xs text-slate-500">{s.email}{s.phone ? ` · ${s.phone}` : ''}</div>
                                         <div className="mt-1 flex flex-wrap gap-1">
                                             {s.roles.length === 0 && <span className="text-[11px] text-slate-400">no role set</span>}
@@ -34,8 +48,11 @@ export default function Staff({ staff = [], roles = [] }) {
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2">
+                                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${s.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>{s.active ? 'Active' : 'Inactive'}</span>
                                         <span className="text-xs text-slate-500">{s.open_tasks} open</span>
-                                        <button onClick={() => setAssignFor(s)} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">Give task</button>
+                                        {s.active && <button onClick={() => setAssignFor(s)} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">Give task</button>}
+                                        <button onClick={() => setActive(s, !s.active)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">{s.active ? 'Make inactive' : 'Make active'}</button>
+                                        <button onClick={() => remove(s)} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Delete</button>
                                     </div>
                                 </div>
                             ))}

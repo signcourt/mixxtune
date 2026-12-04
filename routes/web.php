@@ -3550,3 +3550,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/work/channels/{channel}/staff', [\App\Http\Controllers\V2\Work\WorkController::class, 'addStaff'])->whereNumber('channel')->name('v2.work.channels.staff.add');
     Route::post('/work/channels/{channel}/staff/{seat}/remove', [\App\Http\Controllers\V2\Work\WorkController::class, 'removeStaff'])->whereNumber('channel')->whereNumber('seat')->name('v2.work.channels.staff.remove');
 });
+
+/* W249 MIXXTUNE_OFFICE_STAFF_REMOVE: Super Admin switches a staff member off / on, or deletes them from the office */
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::post('/office/admin/staff/{user}/active', [\App\Http\Controllers\V2\Office\OfficeAdminController::class, 'setStaffActive'])->whereNumber('user')->middleware('throttle:60,1')->name('v2.office.admin.staff.active');
+    Route::post('/office/admin/staff/{user}/remove', [\App\Http\Controllers\V2\Office\OfficeAdminController::class, 'removeStaff'])->whereNumber('user')->middleware('throttle:30,1')->name('v2.office.admin.staff.remove');
+});

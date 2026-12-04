@@ -47,7 +47,7 @@ class OfficeAdminController extends Controller
     {
         $this->boss($request, $permissions);
         $date = Carbon::now(OfficeService::TZ)->toDateString();
-        $staff = User::query()->where('role', 'staff')->orderBy('name')->get(['id', 'name']);
+        $staff = User::query()->where('role', 'staff')->whereNull('office_removed_at')->orderBy('name')->get(['id', 'name']);
         $att = Attendance::query()->whereDate('work_date', $date)->get()->keyBy('user_id');
 
         $board = $staff->map(function ($u) use ($att) {
@@ -100,7 +100,7 @@ class OfficeAdminController extends Controller
     {
         $this->boss($request, $permissions);
         $roles = FunctionalRole::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']);
-        $staff = User::query()->where('role', 'staff')->orderBy('name')->get(['id', 'name', 'email', 'phone', 'account_status'])
+        $staff = User::query()->where('role', 'staff')->whereNull('office_removed_at')->orderBy('name')->get(['id', 'name', 'email', 'phone', 'account_status'])
             ->map(function ($u) {
                 $roleIds = DB::table('office_staff_roles')->where('user_id', $u->id)->pluck('functional_role_id');
 
@@ -109,6 +109,8 @@ class OfficeAdminController extends Controller
                     'active' => $u->account_status === 'active',
                     'roles' => FunctionalRole::query()->whereIn('id', $roleIds)->pluck('name'),
                     'open_tasks' => OfficeTask::query()->where('assigned_to', $u->id)->whereIn('status', OfficeTask::OPEN)->count(),
+                    /* W249 desks of this person on the Work Station */
+                    'desks' => \Illuminate\Support\Facades\Schema::hasTable('office_channel_staff') ? DB::table('office_channel_staff')->where('user_id', $u->id)->count() : 0,
                 ];
             });
 
@@ -153,6 +155,50 @@ class OfficeAdminController extends Controller
         }
 
         return back()->with('success', 'Saved.');
+    }
+
+    /* W249 MIXXTUNE_OFFICE_STAFF_REMOVE: Active / Inactive. Inactive = signed out on the next click, no login, nothing is lost. */
+    public function setStaffActive(Request $request, int $user, PermissionService $permissions): RedirectResponse
+    {
+        $this->boss($request, $permissions);
+        $u = User::query()->where('role', 'staff')->whereNull('office_removed_at')->findOrFail($user);
+        $data = $request->validate(['active' => ['required', 'boolean']]);
+        $on = (bool) $data['active'];
+        $u->forceFill(['account_status' => $on ? 'active' : 'inactive'])->save();
+        FinanceAudit::log('office.staff_'.($on ? 'activated' : 'deactivated'), 'Office staff "'.$u->name.'" ('.$u->email.') made '.($on ? 'active' : 'inactive').'.', ['user_id' => $u->id]);
+
+        return back()->with('success', $on ? $u->name.' is active again and can log in.' : $u->name.' is inactive now: logged out, and cannot log in. Tasks and desks are kept for when they come back.');
+    }
+
+    /*
+     * W249: "Delete". The person leaves for good: off every list, off every desk, their tasks are taken away,
+     * the login is closed for ever and the e-mail is free to be used for somebody else.
+     * The account row itself stays (hidden) so attendance, payroll and the audit trail still name a real person.
+     */
+    public function removeStaff(Request $request, int $user, PermissionService $permissions): RedirectResponse
+    {
+        $this->boss($request, $permissions);
+        $u = User::query()->where('role', 'staff')->whereNull('office_removed_at')->findOrFail($user);
+        $name = $u->name;
+        $email = $u->email;
+        $n = DB::transaction(function () use ($u) {
+            $tasks = OfficeTask::query()->where('assigned_to', $u->id)->count();
+            OfficeTask::query()->where('assigned_to', $u->id)->delete(); /* soft delete: off every screen */
+            $desks = \Illuminate\Support\Facades\Schema::hasTable('office_channel_staff') ? DB::table('office_channel_staff')->where('user_id', $u->id)->delete() : 0;
+            DB::table('office_staff_roles')->where('user_id', $u->id)->delete();
+            $u->forceFill([
+                'account_status' => 'inactive',
+                'office_removed_at' => now(),
+                'email' => 'removed-'.$u->id.'-'.now()->format('YmdHis').'@removed.invalid',
+                'password' => Str::random(48),
+                'remember_token' => null,
+            ])->save();
+
+            return [$tasks, $desks];
+        });
+        FinanceAudit::log('office.staff_removed', 'Office staff "'.$name.'" ('.$email.') deleted from the office: '.$n[0].' task(s) taken away, off '.$n[1].' desk(s).', ['user_id' => $u->id, 'email' => $email]);
+
+        return back()->with('success', $name.' is deleted: '.$n[0].' task(s) taken away, off '.$n[1].' desk(s), login closed. The e-mail '.$email.' can be used again.');
     }
 
     /* ---- role & template library ---- */
@@ -341,7 +387,7 @@ class OfficeAdminController extends Controller
     {
         $this->boss($request, $permissions);
         $date = Carbon::now(OfficeService::TZ)->toDateString();
-        $staff = User::query()->where('role', 'staff')->orderBy('name')->get(['id', 'name']);
+        $staff = User::query()->where('role', 'staff')->whereNull('office_removed_at')->orderBy('name')->get(['id', 'name']);
         $att = \App\Models\Office\Attendance::query()->whereDate('work_date', $date)->get()->keyBy('user_id');
 
         $rows = $staff->map(function ($u) use ($att) {
