@@ -378,6 +378,9 @@ class GeneratedReportService
          */
         $query->reorder();
 
+        /* W264 MIXXTUNE_REPORT_DOWNLOAD_FILL: empty UPC / singer / song / album / label are filled in the file only */
+        $w264Filler = app(\App\Services\V2\ReportRowFiller::class);
+
         $query->chunkById(
             1000,
             function ($rows) use (
@@ -385,8 +388,16 @@ class GeneratedReportService
                 $selectedColumns,
                 &$excelRow,
                 &$totalNet,
-                $user
+                $user,
+                $w264Filler
             ) {
+                try {
+                    $w264Filler->fill($rows);
+                } catch (\Throwable $e) {
+                    /* a report must still download if the look-up fails */
+                    \Log::warning('W264 report fill skipped: '.$e->getMessage());
+                }
+
                 foreach ($rows as $row) {
                     $revenue =
                         $this->revenueForRow(

@@ -884,10 +884,14 @@ class ReportAnalyticsService
                 function ($builder) {
                     $builder
                         ->whereNotNull('track_title')
-                        ->orWhereNotNull('album_title');
+                        ->orWhereNotNull('album_title')
+                        /* W264 one song one line: a line that has only its ISRC belongs to its song too */
+                        ->orWhere(function ($coded) {
+                            $coded->whereNotNull('isrc')->where('isrc', '!=', '');
+                        });
                 }
             )
-            ->selectRaw('MIN(track_id) as track_id, MIN(track_title) as track_title, MIN(track_artist) as track_artist, MIN(album_title) as album_title, MIN(album_artist) as album_artist, MIN(isrc) as isrc')
+            ->selectRaw("MIN(track_id) as track_id, MAX(NULLIF(TRIM(track_title), '')) as track_title, MAX(NULLIF(TRIM(track_artist), '')) as track_artist, MAX(NULLIF(TRIM(album_title), '')) as album_title, MAX(NULLIF(TRIM(album_artist), '')) as album_artist, MAX(NULLIF(UPPER(TRIM(isrc)), '')) as isrc")
             ->selectRaw(
                 'COALESCE(SUM(streams), 0) as streams'
             )
@@ -900,26 +904,43 @@ class ReportAnalyticsService
             ->selectRaw(
                 'COALESCE(SUM(collected_revenue), 0) as collected_revenue'
             )
-            ->groupByRaw($this->groupKey(['track_id', 'track_title', 'track_artist', 'album_title', 'album_artist', 'isrc']))
+            /* W264 song key: every line of one ISRC is one song, whatever spelling or gaps the line has;
+               only lines without an ISRC are still grouped by their names */
+            ->groupByRaw("CASE WHEN TRIM(COALESCE(isrc, '')) <> '' THEN ".$this->groupKey(['isrc']).' ELSE '.$this->groupKey(['track_id', 'track_title', 'track_artist', 'album_title', 'album_artist', 'isrc']).' END')
             ->orderByDesc(self::$ownerMoney ? 'earnings' : 'collected_revenue');
 
         if ($limit !== null) {
             $tracks->limit($limit);
         }
 
-        return $tracks
-            ->get()
+        $w264Rows = $tracks->get();
+
+        /* W264 catalogue name: one ISRC = one name. The song as it stands in the owner's catalogue wins;
+           the report's own spelling is used only when the song is not in the catalogue. */
+        $w264Names = [];
+
+        foreach (array_chunk($w264Rows->pluck('isrc')->filter()->unique()->values()->all(), 500) as $w264Part) {
+            foreach (\Illuminate\Support\Facades\DB::table('tracks')->whereIn('isrc', $w264Part)->get(['isrc', 'title', 'primary_artist_name']) as $w264Track) {
+                $w264Names[strtoupper(trim((string) $w264Track->isrc))] = $w264Track;
+            }
+        }
+
+        $w264Name = fn ($row, string $field): string => trim((string) (($w264Names[strtoupper(trim((string) $row->isrc))] ?? null)?->{$field} ?? ''));
+
+        return $w264Rows
             ->map(fn ($row) => [
                 'track_id' =>
                     $row->track_id,
 
                 'title' =>
-                    $row->track_title
+                    $w264Name($row, 'title')
+                    ?: $row->track_title
                     ?: $row->album_title
                     ?: 'Unknown Track',
 
                 'artist' =>
-                    $row->track_artist
+                    $w264Name($row, 'primary_artist_name')
+                    ?: $row->track_artist
                     ?: $row->album_artist
                     ?: 'Unknown Artist',
 
@@ -989,7 +1010,7 @@ class ReportAnalyticsService
         return (clone $query)
             ->whereNotNull('album_title')
             ->where('album_title', '!=', '')
-            ->selectRaw('MIN(album_title) as album_title, MIN(album_artist) as album_artist, MIN(upc) as upc')
+            ->selectRaw("MAX(NULLIF(TRIM(album_title), '')) as album_title, MAX(NULLIF(TRIM(album_artist), '')) as album_artist, MAX(NULLIF(TRIM(upc), '')) as upc") /* W264 album key */
             ->selectRaw(
                 'COALESCE(SUM(streams), 0) as streams'
             )
@@ -1002,7 +1023,8 @@ class ReportAnalyticsService
             ->selectRaw(
                 'COALESCE(SUM(collected_revenue), 0) as collected_revenue'
             )
-            ->groupByRaw($this->groupKey(['album_title', 'album_artist', 'upc']))
+            /* W264 one album one line: grouped by UPC when the line has one */
+            ->groupByRaw("CASE WHEN TRIM(COALESCE(upc, '')) <> '' THEN ".$this->groupKey(['upc']).' ELSE '.$this->groupKey(['album_title', 'album_artist', 'upc']).' END')
             ->orderByDesc(self::$ownerMoney ? 'earnings' : 'collected_revenue')
             ->limit($limit)
             ->get()

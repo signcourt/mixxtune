@@ -250,3 +250,14 @@ Schedule::command('office:day-summary')
     ->timezone('Asia/Kolkata')
     ->dailyAt('21:00')
     ->withoutOverlapping(10);
+
+/* W264 MIXXTUNE_REPORT_DOWNLOAD_FILL: missing UPC / song / singer / album of report lines are filled from the
+   catalogue by ISRC - new reports every hour, everything once a night (a song added later completes old lines) */
+Schedule::command('reports:fill-details --apply --recent=10')
+    ->hourlyAt(47)
+    ->withoutOverlapping(30);
+
+Schedule::command('reports:fill-details --apply')
+    ->timezone('Asia/Kolkata')
+    ->dailyAt('04:10')
+    ->withoutOverlapping(120);

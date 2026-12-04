@@ -952,7 +952,8 @@ class ReportImportController extends Controller
 
         $headers = array_map(fn ($slot) => $slot['h'], $slots);
 
-        $query = $reportImport->rows()->select(array_merge(['id'], $fields));
+        /* W264 MIXXTUNE_REPORT_DOWNLOAD_FILL: isrc / upc / label_id are needed to look the missing details up */
+        $query = $reportImport->rows()->select(array_values(array_unique(array_merge(['id', 'isrc', 'upc', 'label_id'], $fields))));
         $this->applyRowFilters($query, $filters);
         $query->orderBy('id');
 
@@ -965,7 +966,15 @@ class ReportImportController extends Controller
                 $out = fopen('php://output', 'w');
                 fputcsv($out, $headers);
 
-                $query->chunk(1000, function ($rows) use ($out, $slots): void {
+                $w264Filler = app(\App\Services\V2\ReportRowFiller::class);
+
+                $query->chunk(1000, function ($rows) use ($out, $slots, $w264Filler): void {
+                    try {
+                        $w264Filler->fill($rows);
+                    } catch (\Throwable $e) {
+                        \Log::warning('W264 report fill skipped: '.$e->getMessage());
+                    }
+
                     foreach ($rows as $row) {
                         $line = [];
 
