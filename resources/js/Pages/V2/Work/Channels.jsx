@@ -58,8 +58,8 @@ function ChannelCard({ c, desks, people }) {
                             ) : (
                                 <div className="mt-1 flex flex-wrap gap-1.5">
                                     {on.map((s) => (
-                                        <span key={s.id} className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 shadow-sm">
-                                            {s.name}
+                                        <span key={s.id} title={s.email} className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 shadow-sm">
+                                            {s.name}{s.role === 'admin' ? ' (Manager)' : ''}
                                             <button onClick={() => remove(s)} title="Remove" className="text-slate-400 hover:text-rose-600">×</button>
                                         </span>
                                     ))}
@@ -76,9 +76,9 @@ function ChannelCard({ c, desks, people }) {
                 </select>
                 <select value={seat.data.user_id} onChange={(e) => seat.setData('user_id', e.target.value)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm min-w-[12rem]" required>
                     <option value="">Staff member…</option>
-                    {list.map((p) => <option key={p.id} value={p.id}>{p.name}{p.role === 'admin' ? ' (Manager)' : ''}</option>)}
+                    {list.map((p) => <option key={p.id} value={p.id}>{p.name}{p.role === 'admin' ? ' (Manager)' : ' (Staff)'} — {p.email}</option>)}
                 </select>
-                <button disabled={seat.processing} className="rounded-lg bg-slate-900 px-4 py-1.5 text-sm font-semibold text-white hover:bg-slate-700">Put on desk</button>
+                <button disabled={seat.processing} className="rounded-lg bg-violet-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">Put on desk</button>{/* W248 button */}
             </form>
         </div>
     );

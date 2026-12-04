@@ -272,18 +272,18 @@ class WorkController extends Controller
     {
         $user = $this->boss($request);
         $rows = DB::table('office_channel_staff as cs')->join('users as u', 'u.id', '=', 'cs.user_id')->orderBy('u.name')
-            ->get(['cs.id', 'cs.channel_id', 'cs.desk', 'u.name', 'u.id as user_id'])->groupBy('channel_id');
+            ->get(['cs.id', 'cs.channel_id', 'cs.desk', 'u.name', 'u.email', 'u.role', 'u.id as user_id'])->groupBy('channel_id');
         $open = DB::table('office_jobs')->where('status', 'open')->selectRaw('channel_id, count(*) as n')->groupBy('channel_id')->pluck('n', 'channel_id');
 
         return Inertia::render('V2/Work/Channels', [
             'role' => $this->work->role($user),
             'channels' => DB::table('office_channels')->orderByDesc('is_active')->orderBy('name')->get()->map(fn ($c) => [
                 'id' => (int) $c->id, 'name' => $c->name, 'url' => $c->url, 'category' => $c->category, 'active' => (bool) $c->is_active, 'open_jobs' => (int) ($open[$c->id] ?? 0),
-                'staff' => $rows->get($c->id, collect())->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'desk' => $r->desk])->values(),
+                'staff' => $rows->get($c->id, collect())->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'email' => $r->email, 'role' => $r->role, 'desk' => $r->desk])->values(),
             ])->values(),
             'desks' => WorkService::DESKS + ['manager' => 'Manager (gets the late alerts)'],
-            'people' => User::query()->whereIn('role', ['staff', 'admin'])->where('account_status', 'active')->orderBy('name')->get(['id', 'name', 'role'])
-                ->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'role' => $u->role])->values(),
+            'people' => User::query()->whereIn('role', ['staff', 'admin'])->where('account_status', 'active')->orderBy('name')->get(['id', 'name', 'email', 'role'])
+                ->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role])->values(),
         ]);
     }
 
