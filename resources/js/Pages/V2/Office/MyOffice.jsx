@@ -29,7 +29,17 @@ const STATUS = {
 export default function MyOffice({ role = 'staff', attendance, tasks = [], runningTaskId = null, summary, monitoring = false, device = null }) {
     const clockedIn = attendance.clocked_in;
     const onBreak = attendance.on_break;
-    const [activeSecs, setActiveSecs] = useState(summary?.active_seconds || 0);
+    /* W256: staff - the clock carries on from what the small clock last knew (no jump back on a refresh) */
+    const kept = (() => {
+        if (role !== 'staff') return null;
+        try {
+            const j = JSON.parse(window.localStorage.getItem('mt_work_tot') || 'null');
+            return j && j.day === new Date().toDateString() ? j : null;
+        } catch (e) { return null; }
+    })();
+    const keptNow = kept ? kept.active + (kept.st === 'active' ? Math.min(40, Math.max(0, Math.floor((Date.now() - kept.at) / 1000))) : 0) : 0;
+    const [activeSecs, setActiveSecs] = useState(role === 'staff' ? keptNow : (summary?.active_seconds || 0));
+    const [dayMore, setDayMore] = useState({ idle: kept?.idle || 0, brk: kept?.brk || 0 });
 
     /* heartbeat: tell the server the tab is active every 60s, and tick the counter each second */
     const tick = useRef(null);
@@ -42,7 +52,7 @@ export default function MyOffice({ role = 'staff', attendance, tasks = [], runni
         ping();
         const pingId = window.setInterval(ping, 60000);
         /* W255: staff see one clock - the working time counted from keyboard / mouse activity */
-        const onClock = (e) => setActiveSecs(Number(e.detail?.seconds || 0));
+        const onClock = (e) => { setActiveSecs(Number(e.detail?.seconds || 0)); setDayMore({ idle: Number(e.detail?.idle || 0), brk: Number(e.detail?.brk || 0) }); };
         if (role === 'staff') {
             window.addEventListener('mt-work-clock', onClock);
         } else {
@@ -77,6 +87,10 @@ export default function MyOffice({ role = 'staff', attendance, tasks = [], runni
                             </div>
                             <div className="font-mono text-2xl font-bold text-slate-900">{hms(activeSecs)}</div>
                             <div className="text-xs text-slate-400">{role === 'staff' ? 'working time today' : 'active on Mixx Tune today'}</div>
+                            {/* W256 day line */}
+                            {role === 'staff' && (
+                                <div className="mt-1 text-xs text-slate-500">Inactive <span className="font-mono font-semibold text-rose-600">{hms(dayMore.idle)}</span> · Break <span className="font-mono font-semibold text-amber-700">{hms(dayMore.brk)}</span></div>
+                            )}
                         </div>
                     </div>
                     <div className="flex flex-wrap gap-2">

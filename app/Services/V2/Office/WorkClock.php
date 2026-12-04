@@ -218,7 +218,8 @@ class WorkClock
                     if ($lunch && $prevEnd->lt($lunch[1]) && $s->gt($lunch[0])) {
                         $a = $prevEnd->gt($lunch[0]) ? $prevEnd->copy() : $lunch[0]->copy();
                         $b = $s->lt($lunch[1]) ? $s->copy() : $lunch[1]->copy();
-                        $parts = [['off', $prevEnd->copy(), $a], ['break', $a, $b], ['off', $b, $s->copy()]];
+                        /* W256: coming back late from the lunch break is inactive time */
+                        $parts = [['off', $prevEnd->copy(), $a], ['break', $a, $b], ['idle', $b, $s->copy()]];
                     }
                     foreach ($parts as [$what, $from, $to]) {
                         $n = $to->gt($from) ? (int) $from->diffInSeconds($to, true) : 0;
@@ -228,10 +229,10 @@ class WorkClock
                         if ($what === 'off') {
                             $gap += $n;
                         } else {
-                            $sum['break'] += $n;
+                            $sum[$what] += $n;
                         }
                         if ($withList) {
-                            $list[] = ['state' => $what, 'from' => $fmt($from), 'to' => $fmt($to), 'seconds' => $n, 'from_ts' => $from->timestamp, 'to_ts' => $to->timestamp, 'lunch' => $what === 'break'];
+                            $list[] = ['state' => $what, 'from' => $fmt($from), 'to' => $fmt($to), 'seconds' => $n, 'from_ts' => $from->timestamp, 'to_ts' => $to->timestamp, 'lunch' => $what === 'break', 'late' => $what === 'idle'];
                         }
                     }
                 }

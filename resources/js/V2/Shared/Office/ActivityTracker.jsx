@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const BEAT_MS = 30000;
 const LEADER_KEY = 'mt_act_leader';
 const LAST_KEY = 'mt_act_last';
+const TOT_KEY = 'mt_work_tot'; /* W256: the day's figures, kept so a refresh or a second tab carries on instead of starting at zero */
 const tabId = Math.random().toString(36).slice(2);
 
 const ls = {
@@ -46,8 +47,19 @@ export default function ActivityTracker() {
     const [tot, setTot] = useState(null); /* {active, idle, break, target, tracking} */
     const [idleSince, setIdleSince] = useState(null);
     /* W255: the working time, running second by second between the server's answers */
-    const [worked, setWorked] = useState(0);
-    const base = useRef({ secs: 0, at: Date.now() });
+    const saved = () => {
+        try {
+            const j = JSON.parse(ls.get(TOT_KEY) || 'null');
+            return j && j.day === new Date().toDateString() ? j : null;
+        } catch (e) { return null; }
+    };
+    const first = saved();
+    /* the seconds that passed since those figures were stored belong to whatever was running then */
+    const since = first ? Math.min(40, Math.max(0, Math.floor((Date.now() - first.at) / 1000))) : 0;
+    const [worked, setWorked] = useState(first ? first.active + (first.st === 'active' ? since : 0) : 0);
+    const [idleSecs, setIdleSecs] = useState(first ? first.idle + (first.st === 'idle' ? since : 0) : 0);
+    const [breakSecs, setBreakSecs] = useState(first ? first.brk + (first.st === 'break' ? since : 0) : 0);
+    const base = useRef(first ? { active: first.active, idle: first.idle, brk: first.brk, at: first.at } : { active: 0, idle: 0, brk: 0, at: Date.now() });
 
     const r = useRef({ lastActive: Date.now(), sysIdle: false, sysIdleAt: 0, locked: false, state: 'active', asking: false, askAt: 0, mode: 'page', ask: 120, within: 60, tracking: true, detector: null, abort: null, lunch: null, skew: 0, inLunch: false, asked: false });
 
@@ -61,8 +73,8 @@ export default function ActivityTracker() {
         return false;
     };
 
-    const send = useCallback((st, back = 0) => {
-        if (!isLeader()) return;
+    const send = useCallback((st, back = 0, force = false) => {
+        if (!isLeader() && !force) return;
         axios.post('/office/activity', { state: st, back, mode: r.current.mode }, { headers: { Accept: 'application/json' } }).then(({ data }) => {
             r.current.tracking = data.tracking !== false;
             if (data.ask_after) { r.current.ask = data.ask_after; r.current.within = data.answer_within; }
@@ -70,7 +82,10 @@ export default function ActivityTracker() {
             r.current.lunch = data.lunch || null;
             setLunch(data.lunch || null);
             setTot(data);
-            base.current = { secs: Number(data.active || 0), at: Date.now() };
+            if (data.tracking !== false) {
+                base.current = { active: Number(data.active || 0), idle: Number(data.idle || 0), brk: Number(data.break || 0), at: Date.now() };
+                ls.set(TOT_KEY, JSON.stringify({ ...base.current, st: data.state || 'active', day: new Date().toDateString() }));
+            }
             /* real activity on the computer keeps the login alive (the idle sign-out watches this page only) */
             if (st === 'active' && r.current.mode === 'system') {
                 try { window.dispatchEvent(new Event('keydown')); } catch (e) { /* ignore */ }
@@ -163,7 +178,7 @@ export default function ActivityTracker() {
 
     /* the clock: decides idle, asks, and beats */
     useEffect(() => {
-        send(r.current.state);
+        send(r.current.state, 0, true);
         const tick = window.setInterval(() => {
             const c = r.current;
             if (!c.tracking) return;
@@ -172,16 +187,27 @@ export default function ActivityTracker() {
             const srv = (now + c.skew) / 1000;
             const inLunch = Boolean(c.lunch && srv >= c.lunch.start && srv < c.lunch.end);
             if (inLunch !== c.inLunch) {
+                const wasIn = c.inLunch;
                 c.inLunch = inLunch;
-                setLunchBox(inLunch ? 'start' : 'end');
-                beep();
+                /* a page opened in the middle of lunch does not ring again */
+                if (!inLunch || srv - c.lunch.start < 90) { setLunchBox(inLunch ? 'start' : 'end'); beep(); }
+                if (!inLunch && !wasIn) setLunchBox(null);
                 if (inLunch) {
                     c.asking = false; setAsking(false);
                     if (c.state !== 'active') { c.state = 'active'; setState('active'); setIdleSince(null); }
+                    send('active');
                 } else {
-                    c.lastActive = now; c.sysIdleAt = now;
+                    /* W256: lunch is over - whoever is not back at the computer is inactive from this moment */
+                    const away = c.mode === 'system' ? (c.sysIdle || c.locked) : (now - c.lastActive > 20000);
+                    if (away) {
+                        c.sysIdleAt = Math.min(c.sysIdleAt || now, now);
+                        c.state = 'idle'; setState('idle'); setIdleSince(now);
+                        send('idle', 0);
+                    } else {
+                        c.lastActive = now;
+                        send('active');
+                    }
                 }
-                send('active');
             }
             if (inLunch) return;
             if (c.mode === 'page') {
@@ -212,11 +238,17 @@ export default function ActivityTracker() {
     useEffect(() => {
         const t = window.setInterval(() => {
             const c = r.current;
+            /* a second tab does not talk to the server - it reads what the first one stored */
+            const other = saved();
+            if (other && other.at > base.current.at) base.current = { active: other.active, idle: other.idle, brk: other.brk, at: other.at };
+            const gone = Math.min(40, Math.max(0, Math.floor((Date.now() - base.current.at) / 1000)));
             const running = c.tracking && c.state === 'active' && !c.inLunch;
-            const secs = base.current.secs + (running ? Math.min(40, Math.floor((Date.now() - base.current.at) / 1000)) : 0);
-            setWorked(secs);
+            const secs = base.current.active + (running ? gone : 0);
+            const idle = base.current.idle + (c.tracking && c.state === 'idle' && !c.inLunch ? gone : 0);
+            const brk = base.current.brk + (c.tracking && c.inLunch ? gone : 0);
+            setWorked(secs); setIdleSecs(idle); setBreakSecs(brk);
             /* other parts of the page (My Office) show the same clock */
-            try { window.dispatchEvent(new CustomEvent('mt-work-clock', { detail: { seconds: secs, running } })); } catch (e) { /* ignore */ }
+            try { window.dispatchEvent(new CustomEvent('mt-work-clock', { detail: { seconds: secs, idle, brk, running } })); } catch (e) { /* ignore */ }
         }, 1000);
         return () => window.clearInterval(t);
     }, []);
@@ -236,7 +268,14 @@ export default function ActivityTracker() {
                     </div>
                     {/* W255: only the working time, running */}
                     {tracking && (
-                        <div className="mt-0.5 font-mono text-lg font-bold text-slate-900">{clock(worked)}</div>
+                        <>
+                            <div className="mt-0.5 font-mono text-lg font-bold text-slate-900">{clock(worked)}</div>
+                            {/* W256: the day so far, as the office sees it */}
+                            <div className="mt-0.5 space-y-0.5 text-[11px]">
+                                <div className={state === 'idle' && !onBreak ? 'font-bold text-rose-600' : 'text-slate-500'}>Inactive <span className="font-mono">{clock(idleSecs)}</span></div>
+                                <div className={onBreak ? 'font-bold text-amber-700' : 'text-slate-500'}>Break <span className="font-mono">{clock(breakSecs)}</span></div>
+                            </div>
+                        </>
                     )}
                     {(perm === 'page' || perm === 'unsupported') && (
                         <div className="mt-0.5 max-w-[15rem] text-[11px] text-amber-700">{perm === 'unsupported' ? 'Only activity on this page is counted. Use Google Chrome on a computer.' : 'Only activity on this page is counted until Chrome\u2019s question is answered with Allow.'}</div>
