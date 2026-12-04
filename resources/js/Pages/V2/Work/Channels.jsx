@@ -7,6 +7,10 @@ import { uiConfirm } from '@/ui/dialog';
 /* W247 MIXXTUNE_WORK_STATION: channels (name + link) and who sits on which desk of each channel */
 function ChannelCard({ c, desks, people }) {
     const [edit, setEdit] = useState(false);
+    /* W252: a channel is one short row; a click on it opens the desks below */
+    const [open, setOpen] = useState(false);
+    const filled = Object.keys(desks).filter((k) => k !== 'manager' && c.staff.some((s) => s.desk === k)).length;
+    const need = Object.keys(desks).filter((k) => k !== 'manager').length;
     const form = useForm({ id: c.id, name: c.name, url: c.url, category: c.category || '', active: c.active });
     const seat = useForm({ user_id: '', desk: 'audio' });
     const save = (e) => {
@@ -24,7 +28,22 @@ function ChannelCard({ c, desks, people }) {
     const list = seat.data.desk === 'manager' ? people.filter((p) => p.role === 'admin') : people;
 
     return (
-        <div className={`rounded-2xl border bg-white p-4 shadow-sm ${c.active ? 'border-slate-200' : 'border-slate-200 opacity-70'}`}>
+        <div className={`rounded-xl border bg-white shadow-sm ${c.active ? 'border-slate-200' : 'border-slate-200 opacity-70'}`}>
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <button type="button" onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                    <span className="w-3 shrink-0 text-xs text-slate-400">{open ? '▼' : '▶'}</span>
+                    <span className="truncate text-sm font-bold text-slate-900">{c.name}</span>
+                    {c.category && <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{c.category}</span>}
+                    {!c.active && <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">not active</span>}
+                </button>
+                <div className="flex shrink-0 items-center gap-3 text-xs">
+                    <span className={`font-semibold ${filled === need ? 'text-emerald-700' : 'text-rose-600'}`}>{filled}/{need} desks</span>
+                    <span className="text-slate-500">{c.open_jobs} in work</span>
+                    <a href={c.url} target="_blank" rel="noreferrer" className="font-semibold text-violet-700 hover:underline">Open ↗</a>
+                </div>
+            </div>
+            {open && (
+            <div className="border-t border-slate-100 p-4">
             {edit ? (
                 <form onSubmit={save} className="grid gap-2 md:grid-cols-6">
                     <input value={form.data.name} onChange={(e) => form.setData('name', e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm md:col-span-2" required />
@@ -39,19 +58,17 @@ function ChannelCard({ c, desks, people }) {
             ) : (
                 <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                        <a href={c.url} target="_blank" rel="noreferrer" className="text-base font-bold text-slate-900 hover:text-violet-700">▶ {c.name} ↗</a>
-                        <div className="truncate text-xs text-slate-500">{c.url}</div>
-                        <div className="mt-1 text-xs text-slate-500">{c.category ? `${c.category} · ` : ''}{c.open_jobs} in work{c.active ? '' : ' · not active'}</div>
+                        <a href={c.url} target="_blank" rel="noreferrer" className="truncate text-xs text-violet-700 hover:underline">{c.url}</a>
                     </div>
                     <button onClick={() => setEdit(true)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</button>
                 </div>
             )}
 
-            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {Object.entries(desks).map(([key, label]) => {
                     const on = c.staff.filter((s) => s.desk === key);
                     return (
-                        <div key={key} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                        <div key={key} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
                             <div className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</div>
                             {on.length === 0 ? (
                                 <div className={`mt-1 text-xs ${key === 'manager' ? 'text-slate-400' : 'text-rose-600'}`}>{key === 'manager' ? 'Super Admin gets the alerts' : 'Nobody yet'}</div>
@@ -80,6 +97,8 @@ function ChannelCard({ c, desks, people }) {
                 </select>
                 <button disabled={seat.processing} className="rounded-lg bg-violet-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">Put on desk</button>{/* W248 button */}
             </form>
+            </div>
+            )}
         </div>
     );
 }
@@ -109,7 +128,10 @@ export default function Channels({ role, channels = [], desks = {}, people = [] 
                 {channels.length === 0 ? (
                     <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No channel yet.</div>
                 ) : (
-                    channels.map((c) => <ChannelCard key={c.id} c={c} desks={desks} people={people} />)
+                    <div className="space-y-2">
+                        <div className="text-xs text-slate-500">{channels.length} channel{channels.length === 1 ? '' : 's'} — click a name to open its desks.</div>
+                        {channels.map((c) => <ChannelCard key={c.id} c={c} desks={desks} people={people} />)}
+                    </div>
                 )}
             </div>
         </PanelLayout>
