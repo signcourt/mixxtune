@@ -12,6 +12,7 @@ import HighlightNoticeBanner from "@/V2/Shared/Components/HighlightNoticeBanner"
 import DayNightSwitch from "@/V2/Shared/Components/DayNightSwitch";
 import OfficeLogoutConfirm from "@/V2/Shared/Office/OfficeLogoutConfirm";
 import IdleLogout from "@/V2/Shared/Components/IdleLogout";
+import ActivityTracker from "@/V2/Shared/Office/ActivityTracker";
 import PendingWorkPopup from "../Components/PendingWorkPopup"; /* W204b */
 import useTreeWording from "./useTreeWording"; /* W232 */
 
@@ -133,6 +134,8 @@ export default function PanelLayout({
     return (
         <>
             <IdleLogout />
+            {/* W251 MIXXTUNE_WORK_CLOCK: office staff - work time from login to logout */}
+            {resolvedRole === "staff" && !props.impersonation?.active && <ActivityTracker />}
             {props.brand?.favicon_url && (
                 <Head>
                     <link

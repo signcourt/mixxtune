@@ -85,6 +85,11 @@ class EnforceIdleTimeout
             return true;
         }
 
+        /* W251: the work clock - only a beat that says "keyboard / mouse in use" keeps the login alive */
+        if ($request->routeIs('v2.office.activity')) {
+            return $request->input('state') !== 'active';
+        }
+
         /* an Inertia partial reload (router.reload with `only:`) is a poll, not an action */
         if ($request->header('X-Inertia-Partial-Data')) {
             return true;

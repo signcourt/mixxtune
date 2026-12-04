@@ -778,6 +778,7 @@ const adminNavigation = (
                 { id: 'office-activity', label: 'Live & Activity', href: '/office/admin/activity' },
                 { id: 'office-staff', label: 'Staff', href: '/office/admin/staff' },
                 { id: 'office-library', label: 'Roles & Templates', href: '/office/admin/library' },
+                { id: 'office-worktime', label: 'Work time', href: '/office/admin/worktime' },
                 { id: 'office-report', label: 'Time Report', href: '/office/admin/report' },
                 { id: 'office-settings', label: 'Settings', href: '/office/admin/settings' },
                 { id: 'office-mine', label: 'My Office', href: '/office' },
@@ -826,7 +827,10 @@ const workHostNavigation = (role) => [
               { id: 'wh-channels', label: 'Channels & desks', icon: icons.office, href: '/work/channels' },
           ]),
     ...(role === 'super_admin'
-        ? [{ id: 'wh-staff', label: 'Staff accounts', icon: icons.myOffice, href: '/office/admin/staff' }]
+        ? [
+              { id: 'wh-staff', label: 'Staff accounts', icon: icons.myOffice, href: '/office/admin/staff' },
+              { id: 'wh-worktime', label: 'Work time', icon: icons.myOffice, href: '/office/admin/worktime' },
+          ]
         : []),
     { id: 'wh-notifications', label: 'Notifications', icon: icons.notifications, href: '/notifications' },
 ];

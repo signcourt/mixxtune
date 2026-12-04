@@ -1,0 +1,200 @@
+<?php
+
+namespace App\Services\V2\Office;
+
+use App\Models\Office\Attendance;
+use App\Models\User;
+use App\Services\V2\SystemSettingService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/*
+ * W251 MIXXTUNE_WORK_CLOCK
+ * From login to logout the open Work Station page says every half minute whether the keyboard / mouse
+ * is in use. Those "beats" are joined into stretches: active, idle (no activity and no answer to the
+ * "are you working?" pop-up) and break. A stretch with no beat at all is "no signal" (page closed,
+ * computer off, logged out). Nothing typed or shown on the screen is ever read - only in use / not in use.
+ */
+class WorkClock
+{
+    public const TZ = 'Asia/Kolkata';
+
+    /* a beat comes every 30 s; after this many seconds without one the stretch is over */
+    public const GAP = 150;
+
+    public const ASK_AFTER = 120;      /* seconds without activity before the pop-up asks */
+
+    public const ANSWER_WITHIN = 60;   /* seconds to answer before the time counts as inactive */
+
+    public static function ready(): bool
+    {
+        try {
+            return \Illuminate\Support\Facades\Schema::hasTable('office_activity_segments');
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    public function today(): string
+    {
+        return Carbon::now(self::TZ)->toDateString();
+    }
+
+    public static function targetSeconds(): int
+    {
+        try {
+            $h = (float) app(SystemSettingService::class)->get('office.daily_hours', 8);
+        } catch (\Throwable $e) {
+            $h = 8;
+        }
+
+        return (int) round(max(1, min(16, $h)) * 3600);
+    }
+
+    /** one beat from the open page */
+    public function beat(User $user, string $state, int $back = 0, string $mode = 'page'): array
+    {
+        $date = $this->today();
+        $att = Attendance::query()->where('user_id', $user->id)->whereDate('work_date', $date)->first();
+        if (!$att || !$att->clock_in_at) {
+            /* a login that did not pass the usual door (invitation link, a session kept overnight): the day starts now */
+            $att = app(OfficeService::class)->clockIn($user);
+        }
+        if ($att->clock_out_at) {
+            return ['tracking' => false] + $this->config();
+        }
+        if ($att->on_break) {
+            $state = 'break';
+        } elseif (!in_array($state, ['active', 'idle'], true)) {
+            $state = 'active';
+        }
+        $mode = $mode === 'system' ? 'system' : 'page';
+        $now = now();
+
+        DB::transaction(function () use ($user, $date, $state, $back, $mode, $now) {
+            $open = DB::table('office_activity_segments')->where('user_id', $user->id)->where('work_date', $date)
+                ->orderByDesc('id')->lockForUpdate()->first();
+            $fresh = $open && $open->last_beat_at && Carbon::parse($open->last_beat_at)->diffInSeconds($now, true) <= self::GAP;
+
+            if ($open && $fresh && $open->state === $state) {
+                DB::table('office_activity_segments')->where('id', $open->id)->update(['ended_at' => $now, 'last_beat_at' => $now, 'mode' => $mode, 'updated_at' => $now]);
+
+                return;
+            }
+
+            $start = $now->copy();
+            if ($open && $fresh) {
+                /* going idle: the idle time began when the activity stopped, not when the pop-up ran out */
+                if ($state === 'idle' && $open->state === 'active' && $back > 0) {
+                    $cut = $now->copy()->subSeconds(min($back, 900));
+                    $openStart = Carbon::parse($open->started_at);
+                    if ($cut->lt($openStart)) {
+                        $cut = $openStart;
+                    }
+                    $start = $cut;
+                }
+                DB::table('office_activity_segments')->where('id', $open->id)->update(['ended_at' => $start, 'updated_at' => $now]);
+            }
+            DB::table('office_activity_segments')->insert([
+                'user_id' => $user->id, 'work_date' => $date, 'state' => $state, 'mode' => $mode,
+                'started_at' => $start, 'ended_at' => $now, 'last_beat_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+            ]);
+        });
+
+        $day = $this->day((int) $user->id, $date, false);
+
+        return ['tracking' => true, 'state' => $state, 'active' => $day['active'], 'idle' => $day['idle'], 'break' => $day['break'], 'target' => $day['target']] + $this->config();
+    }
+
+    public function config(): array
+    {
+        return ['ask_after' => self::ASK_AFTER, 'answer_within' => self::ANSWER_WITHIN];
+    }
+
+    /** the whole day of one staff member */
+    public function day(int $userId, string $date, bool $withList = true): array
+    {
+        $rows = DB::table('office_activity_segments')->where('user_id', $userId)->where('work_date', $date)->orderBy('started_at')->orderBy('id')->get();
+        $sum = ['active' => 0, 'idle' => 0, 'break' => 0];
+        $list = [];
+        $gap = 0;
+        $prevEnd = null;
+        $mode = null;
+        foreach ($rows as $r) {
+            $s = Carbon::parse($r->started_at);
+            $e = Carbon::parse($r->ended_at ?: $r->started_at);
+            $secs = max(0, (int) $s->diffInSeconds($e, true));
+            if ($e->lt($s)) {
+                $secs = 0;
+            }
+            $sum[$r->state] = ($sum[$r->state] ?? 0) + $secs;
+            if ($prevEnd && $s->gt($prevEnd)) {
+                $g = (int) $prevEnd->diffInSeconds($s, true);
+                if ($g > 5) {
+                    $gap += $g;
+                    if ($withList) {
+                        $list[] = ['state' => 'off', 'from' => $prevEnd->copy()->timezone(self::TZ)->format('h:i:s A'), 'to' => $s->copy()->timezone(self::TZ)->format('h:i:s A'), 'seconds' => $g, 'from_ts' => $prevEnd->timestamp, 'to_ts' => $s->timestamp];
+                    }
+                }
+            }
+            if ($withList && $secs > 0) {
+                $list[] = ['state' => $r->state, 'from' => $s->copy()->timezone(self::TZ)->format('h:i:s A'), 'to' => $e->copy()->timezone(self::TZ)->format('h:i:s A'), 'seconds' => $secs, 'from_ts' => $s->timestamp, 'to_ts' => $e->timestamp];
+            }
+            $prevEnd = $prevEnd && $prevEnd->gt($e) ? $prevEnd : $e;
+            $mode = $r->mode;
+        }
+        $last = $rows->last();
+        $first = $rows->first();
+        $live = 'off';
+        $isToday = $date === $this->today();
+        if ($isToday && $last && $last->last_beat_at && Carbon::parse($last->last_beat_at)->diffInSeconds(now(), true) <= self::GAP) {
+            $live = $last->state; /* active | idle | break */
+        }
+        $target = self::targetSeconds();
+
+        return [
+            'active' => $sum['active'], 'idle' => $sum['idle'], 'break' => $sum['break'], 'off' => $gap,
+            'first' => $first ? Carbon::parse($first->started_at)->timezone(self::TZ)->format('h:i A') : null,
+            'last' => $last ? Carbon::parse($last->ended_at ?: $last->started_at)->timezone(self::TZ)->format('h:i A') : null,
+            'first_ts' => $first ? Carbon::parse($first->started_at)->timestamp : null,
+            'last_ts' => $last ? Carbon::parse($last->ended_at ?: $last->started_at)->timestamp : null,
+            'live' => $live,
+            'mode' => $mode,
+            'target' => $target,
+            'left' => max(0, $target - $sum['active']),
+            'percent' => $target > 0 ? (int) min(100, floor(100 * $sum['active'] / $target)) : 0,
+            /* green = the day's time is complete, yellow = more than half, red = less */
+            'colour' => $sum['active'] >= $target ? 'green' : ($sum['active'] >= $target / 2 ? 'yellow' : 'red'),
+            'segments' => $withList ? $list : [],
+        ];
+    }
+
+    public static function hms(int $seconds): string
+    {
+        return sprintf('%dh %02dm %02ds', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60);
+    }
+
+    /** the evening summary for the Super Admins: [lines, short] */
+    public function summary(string $date): array
+    {
+        $staff = User::query()->where('role', 'staff')->whereNull('office_removed_at')->where('account_status', 'active')->orderBy('name')->get(['id', 'name']);
+        $lines = [];
+        $short = 0;
+        foreach ($staff as $u) {
+            $d = $this->day((int) $u->id, $date, false);
+            if (!$d['first']) {
+                $lines[] = $u->name.': no login today.';
+                $short++;
+
+                continue;
+            }
+            $done = $d['active'] >= $d['target'];
+            if (!$done) {
+                $short++;
+            }
+            $lines[] = $u->name.': worked '.self::hms($d['active']).' ('.$d['first'].' – '.$d['last'].'), inactive '.self::hms($d['idle']).', break '.self::hms($d['break']).', no signal '.self::hms($d['off']).' — '.($done ? 'time complete' : self::hms($d['left']).' short');
+        }
+
+        return [$lines, $short, $staff->count()];
+    }
+}

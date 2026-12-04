@@ -3562,3 +3562,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/office/admin/staff/{user}/invite', [\App\Http\Controllers\V2\Office\OfficeAdminController::class, 'inviteStaff'])->whereNumber('user')->middleware('throttle:20,1,office-staff-invite')->name('v2.office.admin.staff.invite');
     Route::post('/office/admin/staff/{user}/update', [\App\Http\Controllers\V2\Office\OfficeAdminController::class, 'updateStaff'])->whereNumber('user')->middleware('throttle:60,1')->name('v2.office.admin.staff.update');
 });
+
+/* W251 MIXXTUNE_WORK_CLOCK: the staff work clock (beats from the open page) and the Super Admin's day view */
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::post('/office/activity', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'beat'])->middleware('throttle:240,1,office-activity')->name('v2.office.activity');
+    Route::get('/office/admin/worktime', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'index'])->name('v2.office.admin.worktime');
+    Route::post('/office/admin/worktime/target', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'target'])->middleware('throttle:30,1')->name('v2.office.admin.worktime.target');
+});

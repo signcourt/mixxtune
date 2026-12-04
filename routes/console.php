@@ -244,3 +244,9 @@ Schedule::command('disk:check')
 Schedule::command('work:reminders')
     ->hourlyAt(22)
     ->withoutOverlapping(10);
+
+/* W251 MIXXTUNE_WORK_CLOCK: 9 pm IST - each staff member's work time of the day, to the Super Admins (bell + e-mail) */
+Schedule::command('office:day-summary')
+    ->timezone('Asia/Kolkata')
+    ->dailyAt('21:00')
+    ->withoutOverlapping(10);
