@@ -37,16 +37,23 @@ export default function MyOffice({ role = 'staff', attendance, tasks = [], runni
         if (!clockedIn) return undefined;
         const ping = () => {
             if (document.visibilityState !== 'visible' || onBreak) return;
-            axios.post('/office/ping').then((r) => setActiveSecs(r.data.active_seconds)).catch(() => {});
+            axios.post('/office/ping').then((r) => role !== 'staff' && setActiveSecs(r.data.active_seconds)).catch(() => {});
         };
         ping();
         const pingId = window.setInterval(ping, 60000);
-        tick.current = window.setInterval(() => {
-            if (document.visibilityState === 'visible' && !onBreak) setActiveSecs((s) => s + 1);
-        }, 1000);
+        /* W255: staff see one clock - the working time counted from keyboard / mouse activity */
+        const onClock = (e) => setActiveSecs(Number(e.detail?.seconds || 0));
+        if (role === 'staff') {
+            window.addEventListener('mt-work-clock', onClock);
+        } else {
+            tick.current = window.setInterval(() => {
+                if (document.visibilityState === 'visible' && !onBreak) setActiveSecs((s) => s + 1);
+            }, 1000);
+        }
         return () => {
             window.clearInterval(pingId);
             window.clearInterval(tick.current);
+            window.removeEventListener('mt-work-clock', onClock);
         };
     }, [clockedIn, onBreak]);
 
@@ -69,14 +76,14 @@ export default function MyOffice({ role = 'staff', attendance, tasks = [], runni
                                 {clockedIn ? (onBreak ? 'On break' : `Clocked in · ${attendance.clock_in_at}`) : 'Not clocked in'}
                             </div>
                             <div className="font-mono text-2xl font-bold text-slate-900">{hms(activeSecs)}</div>
-                            <div className="text-xs text-slate-400">active on Mixx Tune today</div>
+                            <div className="text-xs text-slate-400">{role === 'staff' ? 'working time today' : 'active on Mixx Tune today'}</div>
                         </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                         {!clockedIn && (
                             <button onClick={() => post('/office/clock-in')} className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700">Clock In</button>
                         )}
-                        {clockedIn && !onBreak && (
+                        {role !== 'staff' && clockedIn && !onBreak && (
                             <button onClick={() => post('/office/break/start')} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 hover:bg-amber-100"><Coffee className="h-4 w-4" /> Break</button>
                         )}
                         {clockedIn && onBreak && (

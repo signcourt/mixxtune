@@ -22,7 +22,7 @@ class WorkClock
     /* a beat comes every 30 s; after this many seconds without one the stretch is over */
     public const GAP = 150;
 
-    public const ASK_AFTER = 120;      /* seconds without activity before the pop-up asks */
+    public const ASK_AFTER = 60;       /* W255: seconds without activity before the pop-up asks (1 + 1 = inactive after 2 minutes) */
 
     public const ANSWER_WITHIN = 60;   /* seconds to answer before the time counts as inactive */
 
@@ -137,8 +137,12 @@ class WorkClock
         if ($att->clock_out_at) {
             return ['tracking' => false] + $this->config();
         }
+        /* W255: staff no longer have a break button - somebody still "on break" from before is simply back */
+        if ($att->on_break) {
+            $att = app(OfficeService::class)->endBreak($user);
+        }
         $lunch = self::lunch($date);
-        if ($att->on_break || ($lunch && now()->betweenIncluded($lunch[0], $lunch[1]))) {
+        if ($lunch && now()->betweenIncluded($lunch[0], $lunch[1])) {
             /* W253: lunch time is break time for everybody, confirmed or not */
             $state = 'break';
         } elseif (!in_array($state, ['active', 'idle'], true)) {

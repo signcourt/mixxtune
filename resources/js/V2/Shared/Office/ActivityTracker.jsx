@@ -1,5 +1,4 @@
 import axios from 'axios';
-import { router } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /*
@@ -22,7 +21,7 @@ const ls = {
     get(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* private window */ } },
 };
-const hm = (s) => `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`;
+const clock = (s) => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
 function beep() {
     try {
@@ -46,6 +45,9 @@ export default function ActivityTracker() {
     const [state, setState] = useState('active'); /* active | idle */
     const [tot, setTot] = useState(null); /* {active, idle, break, target, tracking} */
     const [idleSince, setIdleSince] = useState(null);
+    /* W255: the working time, running second by second between the server's answers */
+    const [worked, setWorked] = useState(0);
+    const base = useRef({ secs: 0, at: Date.now() });
 
     const r = useRef({ lastActive: Date.now(), sysIdle: false, sysIdleAt: 0, locked: false, state: 'active', asking: false, askAt: 0, mode: 'page', ask: 120, within: 60, tracking: true, detector: null, abort: null, lunch: null, skew: 0, inLunch: false, asked: false });
 
@@ -68,6 +70,7 @@ export default function ActivityTracker() {
             r.current.lunch = data.lunch || null;
             setLunch(data.lunch || null);
             setTot(data);
+            base.current = { secs: Number(data.active || 0), at: Date.now() };
             /* real activity on the computer keeps the login alive (the idle sign-out watches this page only) */
             if (st === 'active' && r.current.mode === 'system') {
                 try { window.dispatchEvent(new Event('keydown')); } catch (e) { /* ignore */ }
@@ -206,8 +209,20 @@ export default function ActivityTracker() {
         return () => { window.clearInterval(tick); window.clearInterval(beat); };
     }, [send]);
 
+    useEffect(() => {
+        const t = window.setInterval(() => {
+            const c = r.current;
+            const running = c.tracking && c.state === 'active' && !c.inLunch;
+            const secs = base.current.secs + (running ? Math.min(40, Math.floor((Date.now() - base.current.at) / 1000)) : 0);
+            setWorked(secs);
+            /* other parts of the page (My Office) show the same clock */
+            try { window.dispatchEvent(new CustomEvent('mt-work-clock', { detail: { seconds: secs, running } })); } catch (e) { /* ignore */ }
+        }, 1000);
+        return () => window.clearInterval(t);
+    }, []);
+
     const tracking = tot?.tracking !== false;
-    const onBreak = tot?.state === 'break' || r.current.inLunch;
+    const onBreak = r.current.inLunch;
     const dot = !tracking ? 'bg-slate-400' : onBreak ? 'bg-amber-400' : state === 'active' ? 'bg-emerald-500' : 'bg-rose-500';
     const label = !tracking ? 'Not clocked in' : r.current.inLunch ? `Lunch break till ${lunch?.to || ''}` : onBreak ? 'On break' : state === 'active' ? 'Working' : 'Inactive';
 
@@ -219,19 +234,9 @@ export default function ActivityTracker() {
                     <div className="flex items-center gap-2 font-semibold text-slate-800">
                         <span className={`inline-block h-2.5 w-2.5 rounded-full ${dot}`} /> {label}
                     </div>
+                    {/* W255: only the working time, running */}
                     {tracking && (
-                        <div className="mt-0.5 text-slate-500">
-                            Worked {hm(tot.active || 0)}{tot.target ? ` of ${hm(tot.target)}` : ''} · inactive {hm(tot.idle || 0)} · break {hm(tot.break || 0)}
-                        </div>
-                    )}
-                    {/* W253: the break button, on every page */}
-                    {tracking && !r.current.inLunch && (
-                        <button
-                            onClick={() => router.post(tot.state === 'break' ? '/office/break/end' : '/office/break/start', {}, { preserveScroll: true, onFinish: () => send('active') })}
-                            className={`mt-1.5 w-full rounded-lg px-2 py-1 text-[11px] font-bold ${tot.state === 'break' ? 'bg-amber-500 text-white hover:bg-amber-600' : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
-                        >
-                            {tot.state === 'break' ? 'End break — back to work' : 'Take a break'}
-                        </button>
+                        <div className="mt-0.5 font-mono text-lg font-bold text-slate-900">{clock(worked)}</div>
                     )}
                     {(perm === 'page' || perm === 'unsupported') && (
                         <div className="mt-0.5 max-w-[15rem] text-[11px] text-amber-700">{perm === 'unsupported' ? 'Only activity on this page is counted. Use Google Chrome on a computer.' : 'Only activity on this page is counted until Chrome\u2019s question is answered with Allow.'}</div>
@@ -268,7 +273,7 @@ export default function ActivityTracker() {
                         <div className="text-lg font-bold text-rose-700">You are marked inactive</div>
                         <p className="mt-2 text-sm text-slate-600">
                             {idleSince ? `Inactive since ${new Date(idleSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` : ''}
-                            This time is not counted as work. Going out? Use the Break button instead.
+                            This time is not counted as work.
                         </p>
                         <button onClick={goActive} className="mt-5 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">I am back</button>
                     </div>
