@@ -499,7 +499,7 @@ class AnalyticsController extends Controller
             'total' => (float) ($owner ? ($totals['earnings'] ?? 0) : ($totals['collected_revenue'] ?? 0)),
             'streams' => (float) ($totals['streams'] ?? 0),
             'tracks' => $by === 'track' ? [] : $analytics->topTracks(clone $slice, 1000),
-            'stores' => $analytics->topPlatforms(clone $slice, 200),
+            'stores' => $analytics->allPlatforms(clone $slice), /* W274: every store by its own name */
             'countries' => $by === 'track' ? $analytics->topCountries(clone $slice, 300) : [],
         ]);
     }

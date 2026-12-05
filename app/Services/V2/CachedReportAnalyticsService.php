@@ -118,6 +118,8 @@ class CachedReportAnalyticsService extends ReportAnalyticsService
 
     public function topTracks(...$a): array { return $this->remember(__FUNCTION__, $a, fn () => parent::topTracks(...$a)); }
 
+    public function allPlatforms(...$a): array { return $this->remember(__FUNCTION__, $a, fn () => parent::allPlatforms(...$a)); } /* W274 */
+
     public function topArtists(...$a): array { return $this->remember(__FUNCTION__, $a, fn () => parent::topArtists(...$a)); }
 
     public function topAlbums(...$a): array { return $this->remember(__FUNCTION__, $a, fn () => parent::topAlbums(...$a)); }

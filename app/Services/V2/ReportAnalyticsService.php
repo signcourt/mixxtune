@@ -862,6 +862,32 @@ class ReportAnalyticsService
             ->all();
     }
 
+    /**
+     * W274 MIXXTUNE_ALL_STORES: every store of the query, under the exact name the report gives it - no
+     * company grouping and no limit. Lines without a store name are one line "Unknown", so the list adds up
+     * to the total.
+     */
+    public function allPlatforms(Builder $query): array
+    {
+        return (clone $query)
+            ->selectRaw("COALESCE(MIN(NULLIF(TRIM(platform), '')), 'Unknown') as platform")
+            ->selectRaw('COALESCE(SUM(streams), 0) as streams')
+            ->selectRaw('COALESCE(SUM(sale_units), 0) as sale_units')
+            ->selectRaw('COALESCE(SUM(earnings), 0) as earnings')
+            ->selectRaw('COALESCE(SUM(collected_revenue), 0) as collected_revenue')
+            ->groupByRaw($this->groupKey(['platform']))
+            ->orderByDesc(self::$ownerMoney ? 'earnings' : 'collected_revenue')
+            ->get()
+            ->map(fn ($row) => [
+                'name' => $row->platform,
+                'streams' => (float) $row->streams,
+                'sale_units' => (float) $row->sale_units,
+                'earnings' => (float) $row->earnings,
+                'collected_revenue' => (float) (self::$ownerMoney ? $row->earnings : $row->collected_revenue),
+            ])
+            ->all();
+    }
+
     public function topCountries(
         Builder $query,
         int $limit = 8
