@@ -84,10 +84,30 @@ class CachedReportAnalyticsService extends ReportAnalyticsService
         return $this->rememberPlain($method, $args, $compute);
     }
 
+    private static ?string $w276Catalogue = null;
+
+    /** W276: when a song / release / label was last changed in the catalogue - a rename shows in Analytics at once. */
+    private static function w276Catalogue(): string
+    {
+        if (self::$w276Catalogue === null) {
+            try {
+                self::$w276Catalogue = implode('|', [
+                    (string) \Illuminate\Support\Facades\DB::table('tracks')->max('updated_at'),
+                    (string) \Illuminate\Support\Facades\DB::table('releases')->max('updated_at'),
+                    (string) \Illuminate\Support\Facades\DB::table('labels')->max('updated_at'),
+                ]);
+            } catch (\Throwable $e) {
+                self::$w276Catalogue = '';
+            }
+        }
+
+        return self::$w276Catalogue;
+    }
+
     private function rememberPlain(string $method, array $args, callable $compute)
     {
         try {
-            $parts = [$method, self::$ownerMoney ? 1 : 0, ReportDataStamp::value(), 'w272'];
+            $parts = [$method, self::$ownerMoney ? 1 : 0, ReportDataStamp::value(), 'w272', self::w276Catalogue()]; /* W276 MIXXTUNE_CATALOGUE_STAMP */
             foreach ($args as $arg) {
                 if ($arg instanceof Builder || $arg instanceof \Illuminate\Database\Query\Builder) {
                     $parts[] = [$arg->toSql(), $arg->getBindings()];
