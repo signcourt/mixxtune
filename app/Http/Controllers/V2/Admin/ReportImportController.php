@@ -979,7 +979,10 @@ class ReportImportController extends Controller
                         $line = [];
 
                         foreach ($slots as $slot) {
-                            $line[] = $row->{$slot['f']};
+                            /* W265 MIXXTUNE_COUNTRY_FULL_NAME */
+                            $line[] = $slot['f'] === 'country_code'
+                                ? \App\Support\CountryName::of($row->{$slot['f']})
+                                : $row->{$slot['f']};
                         }
 
                         fputcsv($out, $line);

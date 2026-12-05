@@ -859,7 +859,7 @@ class ReportAnalyticsService
             ->limit($limit)
             ->get()
             ->map(fn ($row) => [
-                'name' => $row->country_code ?: 'Unknown',
+                'name' => \App\Support\CountryName::of($row->country_code) ?: 'Unknown', /* W265 MIXXTUNE_COUNTRY_FULL_NAME */
 
                 'streams' =>
                     (float) $row->streams,

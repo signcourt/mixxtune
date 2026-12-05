@@ -36,6 +36,30 @@ class GeneratedReportService
         'User Revenue' => '__net',
     ];
 
+    /*
+     * W267 MIXXTUNE_REPORT_FIXED_LAYOUT
+     * The one layout of every downloaded report (owner's order, 5 Dec 2026). The names on the left are
+     * the internal column names; the heading printed in the file comes from exportHeading().
+     */
+    private const W267_LAYOUT = [
+        'Reporting Month',     // Reporting Month
+        'Sales Month',         // Sale Month
+        'Track Title',         // Track title
+        'Track Artist',        // Track Artist
+        'ISRC',                // ISRC
+        'UPC',                 // UPC
+        'Label',               // Label
+        'Platform',            // Platform
+        'CMS',                 // Sale Source
+        'Sale Type',           // Sale Type
+        'Country / Region',    // Country Name
+        'Currency',            // Currency
+        'Quantity / Streams',  // Stream
+        'Collected Revenue',   // Collected Revenue
+        'Assigned Rate',       // Label Rate
+        'User Revenue',        // Earning
+    ];
+
     public function __construct(
         private readonly ReportAnalyticsService $analytics,
         private readonly PermissionService $permissions
@@ -81,6 +105,9 @@ class GeneratedReportService
                     'Select at least one report column.',
             ]);
         }
+
+        /* W267 MIXXTUNE_REPORT_FIXED_LAYOUT (always): whatever was ticked, the file has the standard layout */
+        $selectedColumns = self::W267_LAYOUT;
 
         $query = $this->analytics
             ->scopedQuery(
@@ -535,8 +562,24 @@ class GeneratedReportService
          * Label and Artist reports.
          */
         return match ($column) {
+            /* W267 MIXXTUNE_REPORT_FIXED_LAYOUT: the headings the owner asked for */
+            'Sales Month' =>
+                'Sale Month',
+
+            'Track Title' =>
+                'Track title',
+
+            'CMS' =>
+                'Sale Source',
+
+            'Country / Region' =>
+                'Country Name',
+
+            'Quantity / Streams' =>
+                'Stream',
+
             'Assigned Rate' =>
-                'Applied Rate',
+                'Label Rate',
 
             'User Revenue' =>
                 'Earning',
@@ -582,8 +625,8 @@ class GeneratedReportService
             'Platform' =>
                 $row->platform,
 
-            'Country / Region' =>
-                $row->country_code,
+            'Country / Region' => /* W265 MIXXTUNE_COUNTRY_FULL_NAME */
+                \App\Support\CountryName::of($row->country_code),
 
             'CMS' =>
                 $row->cms,

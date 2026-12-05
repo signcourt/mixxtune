@@ -16,6 +16,7 @@ import {
 } from 'react';
 
 import PanelLayout from '@/V2/Shared/Layouts/PanelLayout';
+import countryName from '@/V2/Shared/countryName';
 
 const numberFormatter = new Intl.NumberFormat(
     'en-IN',
@@ -1306,7 +1307,7 @@ export default function ImportShow({
                                     <option value="">All</option>
                                     {(options || []).map((opt) => (
                                         <option key={opt} value={opt}>
-                                            {opt}
+                                            {key === 'country_code' ? countryName(opt) : opt}
                                         </option>
                                     ))}
                                 </select>
@@ -1432,7 +1433,7 @@ export default function ImportShow({
                                             </Cell>
 
                                             <Cell>
-                                                {row.country_code ||
+                                                {countryName(row.country_code) ||
                                                     '—'}
                                             </Cell>
 

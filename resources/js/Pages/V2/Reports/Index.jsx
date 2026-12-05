@@ -12,26 +12,36 @@ import {
 import PanelLayout from '@/V2/Shared/Layouts/PanelLayout';
 import { uiConfirm } from '@/ui/dialog';
 
+/* W267 MIXXTUNE_REPORT_FIXED_LAYOUT: every report is downloaded with these columns, in this order */
 const defaultColumns = [
     'Reporting Month',
     'Sales Month',
-    'Track Artist',
     'Track Title',
-    'Album Title',
-    'Album Artist',
-    'Label',
+    'Track Artist',
     'ISRC',
     'UPC',
+    'Label',
     'Platform',
-    'Country / Region',
     'CMS',
     'Sale Type',
-    'Quantity / Streams',
+    'Country / Region',
     'Currency',
+    'Quantity / Streams',
     'Collected Revenue',
     'Assigned Rate',
     'User Revenue',
 ];
+
+/* the heading printed in the file for each column */
+const columnHeading = {
+    'Sales Month': 'Sale Month',
+    'Track Title': 'Track title',
+    CMS: 'Sale Source',
+    'Country / Region': 'Country Name',
+    'Quantity / Streams': 'Stream',
+    'Assigned Rate': 'Label Rate',
+    'User Revenue': 'Earning',
+};
 
 function ReportTable({
     reports,
@@ -1587,7 +1597,7 @@ export default function ReportsIndex({
                                         </h3>
 
                                         <p className="mt-1 text-sm text-slate-500">
-                                            Choose which fields should appear in the generated report.
+                                            Every report is downloaded in the same standard layout: these columns, in this order.
                                         </p>
                                     </div>
 
@@ -1612,16 +1622,11 @@ export default function ReportsIndex({
                                         >
                                             <input
                                                 type="checkbox"
-                                                checked={selectedColumns.includes(
-                                                    column
-                                                )}
-                                                onChange={() =>
-                                                    toggleColumn(column)
-                                                }
+                                                checked disabled readOnly
                                             />
 
                                             <span className="text-sm font-medium text-slate-700">
-                                                {column}
+                                                {columnHeading[column] || column}
                                             </span>
                                         </label>
                                     ))}

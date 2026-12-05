@@ -1,3 +1,4 @@
+import countryName from '@/V2/Shared/countryName';
 import { Link } from '@inertiajs/react';
 import { ArrowRight, TrendingUp } from 'lucide-react';
 import TrendChart from '@/V2/Shared/Components/Analytics/TrendChart';
@@ -164,7 +165,7 @@ export default function DashboardAnalyticsSection({
                     />
 
                     <PerformanceList
-                        rows={analytics?.top_countries || []}
+                        rows={(analytics?.top_countries || []).map((r) => ({ ...r, country_code: countryName(r.country_code) }))}
                         title="Top Countries"
                         emptyText="No country analytics available."
                         labelKey="country_code"

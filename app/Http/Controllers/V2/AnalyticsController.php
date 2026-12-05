@@ -1271,7 +1271,7 @@ class AnalyticsController extends Controller
                                         $row->isrc,
                                         $row->upc,
                                         $row->platform,
-                                        $row->country_code,
+                                        \App\Support\CountryName::of($row->country_code), /* W265 MIXXTUNE_COUNTRY_FULL_NAME */
                                         $row->cms,
                                         $row->sale_type,
                                         $row->currency,
