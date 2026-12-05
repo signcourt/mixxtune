@@ -853,6 +853,23 @@ Route::middleware([
                 ]
             )->name('master-report-analyzer.destroy');
 
+            /* W275 MIXXTUNE_REPORT_CHECK (read only) */
+            Route::get(
+                '/report-check',
+                [
+                    \App\Http\Controllers\V2\Admin\ReportAuditController::class,
+                    'index',
+                ]
+            )->name('report-check.index');
+
+            Route::get(
+                '/report-check/export',
+                [
+                    \App\Http\Controllers\V2\Admin\ReportAuditController::class,
+                    'export',
+                ]
+            )->name('report-check.export');
+
             Route::get(
                 '/unmapped-revenue',
                 [

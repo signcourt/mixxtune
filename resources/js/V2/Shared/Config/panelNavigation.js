@@ -620,6 +620,13 @@ const adminNavigation = (
                               href: routes.unmappedRevenue,
                               permission: 'reports.view',
                           },
+                          /* W275 MIXXTUNE_REPORT_CHECK */
+                          {
+                              id: 'financial-report-check',
+                              label: 'Report Check',
+                              href: '/super-admin/report-check',
+                              permission: 'reports.view',
+                          },
                       ]
                     : []),
                 {
