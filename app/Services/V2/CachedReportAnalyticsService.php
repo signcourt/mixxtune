@@ -87,7 +87,7 @@ class CachedReportAnalyticsService extends ReportAnalyticsService
     private function rememberPlain(string $method, array $args, callable $compute)
     {
         try {
-            $parts = [$method, self::$ownerMoney ? 1 : 0, ReportDataStamp::value()];
+            $parts = [$method, self::$ownerMoney ? 1 : 0, ReportDataStamp::value(), 'w272'];
             foreach ($args as $arg) {
                 if ($arg instanceof Builder || $arg instanceof \Illuminate\Database\Query\Builder) {
                     $parts[] = [$arg->toSql(), $arg->getBindings()];

@@ -1199,7 +1199,36 @@ class ReportAnalyticsService
         'amazonmusicunlimited' => 'amazonmusic',
     ];
 
+    private const STORE_FAMILIES = [
+        'amazon' => 'amazon',
+        'youtube' => 'youtube',
+        'apple' => 'apple',
+        'itunes' => 'apple',
+        'spotify' => 'spotify',
+        'jiosaavn' => 'jiosaavn',
+        'jiosaavan' => 'jiosaavn',
+        'saavn' => 'jiosaavn',
+        'gaana' => 'gaana',
+        'wynk' => 'wynk',
+        'tiktok' => 'tiktok',
+        'facebook' => 'facebook',
+        'instagram' => 'instagram',
+        'snap' => 'snapchat',
+        'resso' => 'resso',
+        'hungama' => 'hungama',
+        'deezer' => 'deezer',
+        'tidal' => 'tidal',
+    ];
+
     public const STORE_NAMES = [
+        'amazon' => 'Amazon',
+        'apple' => 'Apple',
+        'tiktok' => 'TikTok',
+        'snapchat' => 'Snapchat',
+        'resso' => 'Resso',
+        'hungama' => 'Hungama',
+        'deezer' => 'Deezer',
+        'tidal' => 'Tidal',
         'jiosaavn' => 'JioSaavn',
         'spotify' => 'Spotify',
         'youtube' => 'YouTube',
@@ -1215,9 +1244,15 @@ class ReportAnalyticsService
     private function storeKeySql(): string
     {
         $base = "LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(platform, '')), ' ', ''), '-', ''), '_', ''))";
-        $case = 'CASE '.$base;
+
+        /* W272 MIXXTUNE_ONE_COMPANY_ONE_STORE: every store name that STARTS with a company's name is that company
+           ("Amazon Prime Music", "Amazon Music", "Amazon ADS" -> Amazon). Checked first, then the known misspellings. */
+        $case = 'CASE';
+        foreach (self::STORE_FAMILIES as $prefix => $to) {
+            $case .= ' WHEN '.$base." LIKE '".$prefix."%' THEN '".$to."'";
+        }
         foreach (self::STORE_ALIASES as $from => $to) {
-            $case .= " WHEN '".$from."' THEN '".$to."'";
+            $case .= ' WHEN '.$base." = '".$from."' THEN '".$to."'";
         }
 
         return $case.' ELSE '.$base.' END';
