@@ -944,6 +944,33 @@ class ReportImportController extends Controller
             }
         }
 
+        /*
+         * W268 MIXXTUNE_REPORT_CSV_STANDARD (layout)
+         * The file is always the standard report layout (owner, 5 Dec 2026) - the same 16 columns, order
+         * and headings as the report a user downloads. The older column chooser only applies when the
+         * request says ?custom=1.
+         */
+        if (! $request->boolean('custom')) {
+            $slots = [
+                ['f' => 'reporting_month', 'h' => 'Reporting Month'],
+                ['f' => 'sale_month', 'h' => 'Sale Month'],
+                ['f' => 'track_title', 'h' => 'Track title'],
+                ['f' => 'track_artist', 'h' => 'Track Artist'],
+                ['f' => 'isrc', 'h' => 'ISRC'],
+                ['f' => 'upc', 'h' => 'UPC'],
+                ['f' => 'label_name', 'h' => 'Label'],
+                ['f' => 'platform', 'h' => 'Platform'],
+                ['f' => 'cms', 'h' => 'Sale Source'],
+                ['f' => 'sale_type', 'h' => 'Sale Type'],
+                ['f' => 'country_code', 'h' => 'Country Name'],
+                ['f' => 'currency', 'h' => 'Currency'],
+                ['f' => 'streams', 'h' => 'Stream'],
+                ['f' => 'collected_revenue', 'h' => 'Collected Revenue'],
+                ['f' => 'label_rate', 'h' => 'Label Rate'],
+                ['f' => 'earnings', 'h' => 'Earning'],
+            ];
+        }
+
         /* distinct underlying fields to select; headers + slots drive the CSV */
         $fields = array_values(array_unique(array_map(
             fn ($slot) => $slot['f'],
@@ -964,11 +991,27 @@ class ReportImportController extends Controller
         return response()->streamDownload(
             function () use ($query, $slots, $headers): void {
                 $out = fopen('php://output', 'w');
-                fputcsv($out, $headers);
+
+                /*
+                 * W268 MIXXTUNE_REPORT_CSV_STANDARD (semicolons)
+                 * One record per line, values separated by ";" (as in the reports we receive). The
+                 * UTF-8 mark at the start makes Excel read Hindi and accented names correctly.
+                 * "34895.0000" is written as "34895" and "0.90000000" as "0.9" - same number, easier to read.
+                 */
+                fwrite($out, "\xEF\xBB\xBF");
+                $w268Tidy = static function ($value) {
+                    if (is_string($value) && preg_match('/^-?\d+\.\d*0$/', $value)) {
+                        $value = rtrim(rtrim($value, '0'), '.');
+                    }
+
+                    return $value;
+                };
+
+                fputcsv($out, $headers, ';');
 
                 $w264Filler = app(\App\Services\V2\ReportRowFiller::class);
 
-                $query->chunk(1000, function ($rows) use ($out, $slots, $w264Filler): void {
+                $query->chunk(1000, function ($rows) use ($out, $slots, $w264Filler, $w268Tidy): void {
                     try {
                         $w264Filler->fill($rows);
                     } catch (\Throwable $e) {
@@ -985,7 +1028,7 @@ class ReportImportController extends Controller
                                 : $row->{$slot['f']};
                         }
 
-                        fputcsv($out, $line);
+                        fputcsv($out, array_map($w268Tidy, $line), ';');
                     }
                 });
 

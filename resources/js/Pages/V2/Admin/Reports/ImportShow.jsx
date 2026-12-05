@@ -1115,6 +1115,7 @@ export default function ImportShow({
                                     setShowColumnPicker((v) => !v)
                                 }
                                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                                style={{ display: 'none' }} /* W268 MIXXTUNE_REPORT_CSV_STANDARD: the file always has the standard layout */
                                 title="Choose which columns are included in the CSV"
                             >
                                 Columns ({exportColCount})
@@ -1135,7 +1136,7 @@ export default function ImportShow({
                                 <a
                                     href={exportHref()}
                                     className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
-                                    title="Download exactly the rows shown below (all applied filters), with the chosen columns, as a CSV"
+                                    title="Download exactly the rows shown below (all applied filters) in the standard report layout (16 columns, separated by ;)"
                                 >
                                     <Download size={16} />
                                     Download filtered rows (CSV)
