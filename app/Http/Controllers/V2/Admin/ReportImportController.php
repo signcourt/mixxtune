@@ -984,9 +984,14 @@ class ReportImportController extends Controller
         $this->applyRowFilters($query, $filters);
         $query->orderBy('id');
 
-        $filename = 'report-'.$reportImport->id.'-rows'
-            .(isset($filters['label_name']) ? '-'.\Illuminate\Support\Str::slug($filters['label_name']) : '')
-            .'-'.now()->format('Ymd-His').'.csv';
+        /* W269 MIXXTUNE_REPORT_FILE_NAME: <report code>_<client id>_<month first day>_<month last day> */
+        $filename = \App\Support\ReportFileName::make(
+            $reportImport->id,
+            \App\Support\ReportFileName::clientOfLabelName($filters['label_name'] ?? ''),
+            $reportImport->reporting_month,
+            $reportImport->reporting_month,
+            'csv'
+        );
 
         return response()->streamDownload(
             function () use ($query, $slots, $headers): void {

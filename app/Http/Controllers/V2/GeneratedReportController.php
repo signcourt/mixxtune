@@ -189,10 +189,14 @@ class GeneratedReportController extends Controller
                 ->path(
                     $report->file_path
                 ),
-            $report->file_name
-                ?: basename(
-                    $report->file_path
-                ),
+            /* W269 MIXXTUNE_REPORT_FILE_NAME (user report): <report code>_<client id>_<first day>_<last day> */
+            \App\Support\ReportFileName::make(
+                \App\Support\ReportFileName::reportCodeForPeriod($report->from_month, $report->to_month, $report->id),
+                $request->user()->client_id ?? '',
+                $report->from_month,
+                $report->to_month,
+                'xlsx'
+            ),
             [
                 'Content-Type' =>
                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -316,10 +320,14 @@ class GeneratedReportController extends Controller
                     $report->file_path
                 );
 
-        $fileName =
-            'royalty-report-'
-            .$month
-            .'.xlsx';
+        /* W269 MIXXTUNE_REPORT_FILE_NAME (automatic report) */
+        $fileName = \App\Support\ReportFileName::make(
+            \App\Support\ReportFileName::reportCodeForPeriod($month, $month, $report->id),
+            $request->user()->client_id ?? '',
+            $month,
+            $month,
+            'xlsx'
+        );
 
         $report->delete();
 
