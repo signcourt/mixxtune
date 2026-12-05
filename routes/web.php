@@ -879,6 +879,11 @@ Route::middleware([
                 ]
             )->name('report-check.rate');
 
+            /* W278 MIXXTUNE_REPORT_CHECK_FILES: files uploaded only for checking */
+            Route::post('/report-check/upload', [\App\Http\Controllers\V2\Admin\ReportAuditController::class, 'upload'])->name('report-check.upload');
+            Route::post('/report-check/columns', [\App\Http\Controllers\V2\Admin\ReportAuditController::class, 'columns'])->name('report-check.columns');
+            Route::post('/report-check/remove', [\App\Http\Controllers\V2\Admin\ReportAuditController::class, 'removeFile'])->name('report-check.remove');
+
             Route::get(
                 '/unmapped-revenue',
                 [

@@ -35,6 +35,9 @@ class ReportAuditService
 
     private bool $byCompany = false;
 
+    /* W278: null = the dashboard's reports; a name = the files uploaded for checking under that company */
+    private ?string $company = null;
+
     private function mysql(): bool
     {
         return in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
@@ -111,6 +114,20 @@ class ReportAuditService
 
     private function rows()
     {
+        if ($this->company !== null) {
+            /* the check files, presented under the same column names as the dashboard's report lines */
+            $lines = DB::table('report_check_lines as l')
+                ->join('report_check_files as f', function ($j) {
+                    $j->on('f.id', '=', 'l.file_id')->on('f.reading', '=', 'l.reading');
+                })
+                ->where('f.company', $this->company)
+                ->where('f.status', 'ready')
+                ->whereNull('f.removed_at')
+                ->selectRaw('l.store as platform, l.isrc as isrc, l.amount as collected_revenue, l.streams as streams, f.month as reporting_month, l.sale_month as sale_month, l.title as track_title, l.artist as track_artist, l.label as label_name');
+
+            return DB::query()->fromSub($lines, 'rr');
+        }
+
         return DB::table('report_rows as rr')
             ->join('report_imports as ri', 'ri.id', '=', 'rr.report_import_id')
             ->whereIn('ri.status', ['completed', 'completed_with_errors'])
@@ -124,7 +141,7 @@ class ReportAuditService
     /** @return array<int, string> newest first */
     public function months(): array
     {
-        return ReportDataStamp::remember('w275:months:'.ReportDataStamp::value(), 3600, fn () => $this->rows()
+        return ReportDataStamp::remember('w278:months:'.ReportDataStamp::value().':'.sha1((string) $this->company.'|'.ReportCheckFileService::stamp()), 3600, fn () => $this->rows()
             ->distinct()
             ->orderByDesc('rr.reporting_month')
             ->pluck('rr.reporting_month')
@@ -132,9 +149,108 @@ class ReportAuditService
             ->all());
     }
 
-    public function audit(?string $month = null, ?string $compare = null, int $drop = self::DEFAULT_DROP, float $min = self::DEFAULT_MIN, bool $byCompany = false): array
+    /**
+     * W278: one company's check file of a month against the dashboard's reports of the same reporting month -
+     * store by store, and song by song (ISRC).
+     */
+    public function againstDashboard(string $company, string $month, bool $byCompany = false, float $min = self::DEFAULT_MIN): array
     {
         $this->byCompany = $byCompany;
+        $key = 'w278:against:'.ReportDataStamp::value().':'.sha1(json_encode([$company, $month, $byCompany, $min, ReportCheckFileService::stamp()]));
+
+        return ReportDataStamp::remember($key, 3600, function () use ($company, $month, $min) {
+            $take = function (?string $source) use ($month) {
+                $this->company = $source;
+                $stores = $this->rows()->where('rr.reporting_month', $month)
+                    ->selectRaw($this->storeKey()." as k, MIN(NULLIF(TRIM(rr.platform), '')) as name, COALESCE(SUM(rr.collected_revenue), 0) as amount, COALESCE(SUM(rr.streams), 0) as streams")
+                    ->groupByRaw($this->storeKey())->get();
+                $songs = $this->rows()->where('rr.reporting_month', $month)->whereRaw("TRIM(COALESCE(rr.isrc, '')) <> ''")
+                    ->selectRaw($this->isrcKey()." as i, MIN(rr.isrc) as isrc, MAX(NULLIF(TRIM(rr.track_title), '')) as title, MAX(NULLIF(TRIM(rr.track_artist), '')) as artist, COALESCE(SUM(rr.collected_revenue), 0) as amount, COALESCE(SUM(rr.streams), 0) as streams")
+                    ->groupByRaw($this->isrcKey())->get();
+
+                return [$stores, $songs];
+            };
+
+            [$fStores, $fSongs] = $take($company);
+            [$dStores, $dSongs] = $take(null);
+            $this->company = null;
+
+            $dash = [];
+            foreach ($dStores as $r) {
+                $dash[(string) $r->k] = $r;
+            }
+            $stores = [];
+            $seen = [];
+            foreach ($fStores as $r) {
+                $d = $dash[(string) $r->k] ?? null;
+                $seen[(string) $r->k] = true;
+                $stores[] = ['name' => $this->storeName((string) ($r->name ?: 'Unknown')), 'file_amount' => round((float) $r->amount, 2), 'file_streams' => (float) $r->streams, 'dash_amount' => $d ? round((float) $d->amount, 2) : null, 'dash_streams' => $d ? (float) $d->streams : null, 'difference' => $d ? round((float) $r->amount - (float) $d->amount, 2) : null, 'status' => $d ? (abs((float) $r->amount - (float) $d->amount) < 0.5 ? 'same' : 'differs') : 'file_only'];
+            }
+            $dashOnly = 0;
+            foreach ($dStores as $r) {
+                if (! isset($seen[(string) $r->k])) {
+                    $dashOnly++;
+                }
+            }
+            usort($stores, fn ($a, $b) => ($a['status'] === 'same') <=> ($b['status'] === 'same') ?: $b['file_amount'] <=> $a['file_amount']);
+
+            $dashSongs = [];
+            foreach ($dSongs as $r) {
+                $dashSongs[(string) $r->i] = [(float) $r->amount, (float) $r->streams];
+            }
+            $notIn = [];
+            $differ = [];
+            $notInAmount = 0.0;
+            $same = 0;
+            foreach ($fSongs as $r) {
+                $d = $dashSongs[(string) $r->i] ?? null;
+                $row = ['isrc' => (string) $r->isrc, 'title' => (string) ($r->title ?: 'Unknown song'), 'artist' => (string) ($r->artist ?? ''), 'label' => '', 'file_amount' => round((float) $r->amount, 2), 'file_streams' => (float) $r->streams];
+                if ($d === null) {
+                    $notInAmount += (float) $r->amount;
+                    if ((float) $r->amount >= $min) {
+                        $notIn[] = $row;
+                    }
+                } elseif (abs((float) $r->amount - $d[0]) >= max(1.0, 0.01 * abs((float) $r->amount)) && max(abs((float) $r->amount), abs($d[0])) >= $min) {
+                    $differ[] = $row + ['dash_amount' => round($d[0], 2), 'dash_streams' => $d[1], 'difference' => round((float) $r->amount - $d[0], 2)];
+                } else {
+                    $same++;
+                }
+            }
+            usort($notIn, fn ($a, $b) => $b['file_amount'] <=> $a['file_amount']);
+            usort($differ, fn ($a, $b) => abs($b['difference']) <=> abs($a['difference']));
+
+            return [
+                'month' => $month,
+                'file_total' => round((float) $fStores->sum('amount'), 2),
+                'dash_total' => round((float) $dStores->sum('amount'), 2),
+                'stores' => $stores,
+                'dash_only_stores' => $dashOnly,
+                'songs_in_file' => $fSongs->count(),
+                'songs_same' => $same,
+                'not_in_dashboard' => array_slice($notIn, 0, 2000),
+                'not_in_dashboard_count' => count($notIn),
+                'not_in_dashboard_amount' => round($notInAmount, 2),
+                'differ' => array_slice($differ, 0, 2000),
+                'differ_count' => count($differ),
+                'has_dashboard' => $dStores->count() > 0,
+            ];
+        });
+    }
+
+    /** @return array<int, string> companies that have a ready check file */
+    public function companies(): array
+    {
+        try {
+            return DB::table('report_check_files')->where('status', 'ready')->whereNull('removed_at')->distinct()->orderBy('company')->pluck('company')->map(fn ($c) => (string) $c)->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    public function audit(?string $month = null, ?string $compare = null, int $drop = self::DEFAULT_DROP, float $min = self::DEFAULT_MIN, bool $byCompany = false, ?string $company = null): array
+    {
+        $this->byCompany = $byCompany;
+        $this->company = $company !== null && trim($company) !== '' ? trim($company) : null;
 
         $months = $this->months();
 
@@ -149,7 +265,7 @@ class ReportAuditService
         $min = max(0, $min);
 
         $targets = $this->targets();
-        $key = 'w277:audit:'.ReportDataStamp::value().':'.sha1(json_encode([$month, $compare, $drop, $min, $byCompany, $targets]));
+        $key = 'w277:audit:'.ReportDataStamp::value().':'.sha1(json_encode([$month, $compare, $drop, $min, $byCompany, $targets, $this->company, $this->company !== null ? ReportCheckFileService::stamp() : '']));
 
         return ReportDataStamp::remember($key, 3600, fn () => $this->build($months, $month, $compare, $older, $drop, $min, $targets));
     }
