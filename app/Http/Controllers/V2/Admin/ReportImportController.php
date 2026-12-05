@@ -980,7 +980,7 @@ class ReportImportController extends Controller
         $headers = array_map(fn ($slot) => $slot['h'], $slots);
 
         /* W264 MIXXTUNE_REPORT_DOWNLOAD_FILL: isrc / upc / label_id are needed to look the missing details up */
-        $query = $reportImport->rows()->select(array_values(array_unique(array_merge(['id', 'isrc', 'upc', 'label_id'], $fields))));
+        $query = $reportImport->rows()->select(array_values(array_unique(array_merge(['id', 'isrc', 'upc', 'label_id', 'raw_data', 'report_import_id', 'track_title', 'track_artist'], $fields)))); /* W270: raw_data carries the file's "sale source" */
         $this->applyRowFilters($query, $filters);
         $query->orderBy('id');
 

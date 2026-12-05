@@ -39,6 +39,19 @@ class ReportsFillDetails extends Command
             .', album '.$stats['fields']['album_title'].', album artist '.$stats['fields']['album_artist'].']'
             .(($stats['busy'] ?? 0) > 0 ? ' | left for the next run (lines in use right now): '.$stats['busy'] : ''));
 
+        /* W270: the file's own "sale source" goes into lines where it is still empty */
+        $source = $filler->persistSaleSource(
+            $this->option('import') !== null ? (int) $this->option('import') : null,
+            $apply,
+            $this->option('recent') !== null ? (int) $this->option('recent') : null,
+            (int) $this->option('limit')
+        );
+
+        $this->line(($apply ? 'SALE SOURCE FILLED' : 'SALE SOURCE WOULD FILL (nothing written)')
+            .' - lines looked at: '.$source['scanned']
+            .' | lines completed: '.$source['lines']
+            .($source['busy'] > 0 ? ' | left for the next run (lines in use right now): '.$source['busy'] : ''));
+
         return self::SUCCESS;
     }
 }

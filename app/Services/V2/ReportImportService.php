@@ -93,6 +93,10 @@ class ReportImportService
 
         'cms' => [
             'cms',
+            'sale source', /* W270 */
+            'sales source',
+            'sale_source',
+            'sales_source',
         ],
 
         'sale_type' => [

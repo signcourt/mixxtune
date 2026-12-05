@@ -32,11 +32,22 @@ class ReportRowFiller
     /** @var array<int, string> */
     private array $labels = [];
 
+    /** @var array<string, array<int, array{isrc:string, artist:string}>> */
+    private array $bySong = [];
+
     public function fill(iterable $rows): void
     {
         $needIsrc = [];
         $needUpc = [];
         $needLabel = [];
+
+        /* W270 MIXXTUNE_CODES_BY_SONG_NAME: a line with neither ISRC nor UPC, but with a song name and a label -
+           when exactly ONE song of that label carries this name, its ISRC is used (in the download only) */
+        try {
+            $this->codesBySongName($rows);
+        } catch (\Throwable $e) {
+            /* the line simply stays as it was */
+        }
 
         foreach ($rows as $row) {
             $isrc = $this->key($row->isrc ?? null);
@@ -98,7 +109,38 @@ class ReportRowFiller
             if ($this->blank($row->label_name ?? null) && ! empty($row->label_id) && ($this->labels[(int) $row->label_id] ?? '') !== '') {
                 $row->label_name = $this->labels[(int) $row->label_id];
             }
+
+            /* W270 MIXXTUNE_SALE_SOURCE: older imports never stored the file's "sale source" column;
+               every line still carries its own copy of the file (raw_data), so it is read from there */
+            if ($this->blank($row->cms ?? null)) {
+                $source = $this->saleSource($row->raw_data ?? null);
+
+                if ($source !== '') {
+                    $row->cms = $source;
+                }
+            }
         }
+    }
+
+    private function saleSource($raw): string
+    {
+        if (is_string($raw) && $raw !== '') {
+            $raw = json_decode($raw, true);
+        }
+
+        if (! is_array($raw)) {
+            return '';
+        }
+
+        foreach ($raw as $key => $value) {
+            $name = strtolower(trim(str_replace(['_', '-'], ' ', (string) $key)));
+
+            if (in_array($name, ['sale source', 'sales source', 'cms'], true) && is_scalar($value) && trim((string) $value) !== '') {
+                return trim((string) $value);
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -242,6 +284,94 @@ class ReportRowFiller
         return $stats;
     }
 
+    /**
+     * W270: writes the file's own "sale source" into lines where our source field is still empty. Nothing else is
+     * touched; every value written is recorded in report_row_fills (field "cms") so it can be taken back.
+     *
+     * @return array{scanned:int, lines:int, busy:int}
+     */
+    public function persistSaleSource(?int $importId = null, bool $apply = false, ?int $sinceDays = null, int $limit = 0): array
+    {
+        $stats = ['scanned' => 0, 'lines' => 0, 'busy' => 0];
+        $busyInARow = 0;
+
+        $query = DB::table('report_rows')
+            ->whereNotNull('raw_data')
+            ->where(function ($q) {
+                $q->whereNull('cms')->orWhere('cms', '');
+            });
+
+        if ($importId !== null) {
+            $query->where('report_import_id', $importId);
+        }
+
+        if ($sinceDays !== null) {
+            $query->whereIn('report_import_id', DB::table('report_imports')->where('created_at', '>=', now()->subDays($sinceDays))->select('id'));
+        }
+
+        $query->select(['id', 'raw_data'])->chunkById(1000, function ($rows) use (&$stats, $apply, $limit, &$busyInARow) {
+            $writes = [];
+            $log = [];
+            $now = now();
+
+            foreach ($rows as $row) {
+                $stats['scanned']++;
+                $source = mb_substr($this->saleSource($row->raw_data), 0, 255);
+
+                if ($source !== '') {
+                    $writes[$row->id] = $source;
+                    $log[] = ['report_row_id' => $row->id, 'field' => 'cms', 'value' => $source, 'created_at' => $now];
+                }
+            }
+
+            if (! $apply) {
+                $stats['lines'] += count($writes);
+            } elseif ($writes !== []) {
+                try {
+                    DB::transaction(function () use ($writes, $log) {
+                        /* one statement per distinct value (a report has only a handful of sources) */
+                        $byValue = [];
+
+                        foreach ($writes as $rowId => $value) {
+                            $byValue[$value][] = $rowId;
+                        }
+
+                        foreach ($byValue as $value => $ids) {
+                            DB::table('report_rows')
+                                ->whereIn('id', $ids)
+                                ->where(function ($q) {
+                                    $q->whereNull('cms')->orWhere('cms', '');
+                                })
+                                ->update(['cms' => (string) $value]);
+                        }
+
+                        foreach (array_chunk($log, 500) as $part) {
+                            DB::table('report_row_fills')->insert($part);
+                        }
+                    });
+
+                    $stats['lines'] += count($writes);
+                    $busyInARow = 0;
+                } catch (\Illuminate\Database\QueryException $e) {
+                    if (! in_array((int) ($e->errorInfo[1] ?? 0), [1205, 1213], true)) {
+                        throw $e;
+                    }
+
+                    /* the lines are in use right now (a report is being published): left for the next run */
+                    $stats['busy'] += count($writes);
+
+                    if (++$busyInARow >= 3) {
+                        return false;
+                    }
+                }
+            }
+
+            return ! ($limit > 0 && $stats['scanned'] >= $limit);
+        });
+
+        return $stats;
+    }
+
     /** Puts back every value this service wrote (only where the line still holds that same value). */
     public function undo(): int
     {
@@ -249,7 +379,7 @@ class ReportRowFiller
 
         DB::table('report_row_fills')->whereNull('undone_at')->orderBy('id')->chunkById(1000, function ($fills) use (&$done) {
             foreach ($fills as $fill) {
-                if (! in_array($fill->field, self::FIELDS, true)) {
+                if (! in_array($fill->field, array_merge(self::FIELDS, ['cms']), true)) {
                     continue;
                 }
 
@@ -399,6 +529,66 @@ class ReportRowFiller
                     $this->byUpc[$key]['track_artist'] = trim((string) $only->primary_artist_name);
                     $this->byUpc[$key]['isrc'] = trim((string) $only->isrc);
                 }
+            }
+        }
+    }
+
+    private function codesBySongName(iterable $rows): void
+    {
+        $want = [];
+
+        foreach ($rows as $row) {
+            if ($this->key($row->isrc ?? null) !== '' || $this->key($row->upc ?? null) !== '' || empty($row->label_id) || $this->blank($row->track_title ?? null)) {
+                continue;
+            }
+
+            $want[] = $row;
+        }
+
+        foreach ($want as $row) {
+            $label = (int) $row->label_id;
+            $title = trim((string) $row->track_title);
+            $import = (int) ($row->report_import_id ?? 0);
+            $key = $label.'|'.$import.'|'.mb_strtolower($title);
+
+            if (! array_key_exists($key, $this->bySong)) {
+                /* 1. the label's own catalogue */
+                $found = DB::table('tracks as t')
+                    ->join('releases as r', 'r.id', '=', 't.release_id')
+                    ->where('r.label_id', $label)
+                    ->where('t.title', $title)
+                    ->whereNotNull('t.isrc')->where('t.isrc', '!=', '')
+                    ->limit(50)
+                    ->get(['t.isrc', 't.primary_artist_name as artist']);
+
+                /* 2. the other lines of the same report, same label */
+                if ($found->isEmpty() && $import > 0) {
+                    $found = DB::table('report_rows')
+                        ->where('report_import_id', $import)
+                        ->where('label_id', $label)
+                        ->where('track_title', $title)
+                        ->whereNotNull('isrc')->where('isrc', '!=', '')
+                        ->select(['isrc', 'track_artist as artist'])
+                        ->distinct()
+                        ->limit(50)
+                        ->get();
+                }
+
+                $this->bySong[$key] = $found->map(fn ($f) => ['isrc' => trim((string) $f->isrc), 'artist' => mb_strtolower(trim((string) $f->artist))])->all();
+            }
+
+            $options = $this->bySong[$key];
+            $codes = array_values(array_unique(array_map(fn ($o) => $this->key($o['isrc']), $options)));
+
+            /* several songs with this name: the singer decides, otherwise the line is left alone */
+            if (count($codes) > 1 && ! $this->blank($row->track_artist ?? null)) {
+                $artist = mb_strtolower(trim((string) $row->track_artist));
+                $options = array_values(array_filter($options, fn ($o) => $o['artist'] === $artist));
+                $codes = array_values(array_unique(array_map(fn ($o) => $this->key($o['isrc']), $options)));
+            }
+
+            if (count($codes) === 1) {
+                $row->isrc = $options[0]['isrc'];
             }
         }
     }
