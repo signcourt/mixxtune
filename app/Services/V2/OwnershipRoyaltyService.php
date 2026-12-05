@@ -10,6 +10,9 @@ class OwnershipRoyaltyService
 {
     private array $shareCache = [];
 
+    /* W266 MIXXTUNE_PUBLISH_SPEED: the lines of the report being published, read once (see buildAllocations) */
+    private array $w266Rows = [];
+
     public function generateMonthlyStatements(
         string $month,
         float $commissionPercent = 0,
@@ -1382,6 +1385,58 @@ class OwnershipRoyaltyService
                             );
                     }
                 );
+        }
+
+        /*
+         * W266 MIXXTUNE_PUBLISH_SPEED (read once)
+         * The publisher calls this once per owner (hundreds of times) and every call used to read all
+         * lines of the report again. For the import-scoped path the lines are now read once and kept;
+         * the same loop below then walks the kept list. Before each reuse a cheap fingerprint of the
+         * report (count, sums, last change) is compared - if anything changed, the lines are read again.
+         * The user-facing path (no import id) is untouched.
+         */
+        if ($reportImportId !== null) {
+            $w266Print = DB::table('report_rows')
+                ->where('report_import_id', $reportImportId)
+                ->selectRaw('COUNT(*) as n, COALESCE(SUM(earnings), 0) as e, COALESCE(SUM(collected_revenue), 0) as c, COALESCE(SUM(label_rate), 0) as r, COALESCE(SUM(revenue_owner_id), 0) as o, MAX(updated_at) as u')
+                ->first();
+            $w266Key = $month.'|'.$reportImportId;
+            $w266Sign = implode('|', [
+                (string) ($w266Print->n ?? ''), (string) ($w266Print->e ?? ''), (string) ($w266Print->c ?? ''),
+                (string) ($w266Print->r ?? ''), (string) ($w266Print->o ?? ''), (string) ($w266Print->u ?? ''),
+                (string) DB::table('report_imports')->where('id', $reportImportId)->value('financial_status'),
+            ]);
+
+            if (($this->w266Rows[$w266Key]['sign'] ?? null) !== $w266Sign) {
+                $this->w266Rows = [
+                    $w266Key => [
+                        'sign' => $w266Sign,
+                        'rows' => (clone $rowQuery)
+                            ->where('reporting_month', $month)
+                            ->where('mapping_status', 'mapped')
+                            ->whereNotNull('revenue_owner_type')
+                            ->whereNotNull('revenue_owner_id')
+                            ->select([
+                                'id',
+                                'release_id',
+                                'track_id',
+                                'collected_revenue',
+                                'label_rate',
+                                'earnings',
+                                'sale_date',
+                                'artist_id',
+                                'label_id',
+                                'revenue_owner_type',
+                                'revenue_owner_id',
+                            ])
+                            ->orderBy('id')
+                            ->get()
+                            ->all(),
+                    ],
+                ];
+            }
+
+            $rowQuery = new \App\Support\MemoRows($this->w266Rows[$w266Key]['rows']);
         }
 
         $rowQuery

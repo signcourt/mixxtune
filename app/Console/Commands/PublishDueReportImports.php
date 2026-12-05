@@ -29,6 +29,45 @@ class PublishDueReportImports extends Command
             )
         );
 
+        /*
+         * W266 MIXXTUNE_PUBLISH_SPEED (one at a time)
+         * A big report takes longer to publish than the scheduler's 10-minute overlap guard, so a second
+         * and third publisher used to start behind the first and only slowed it down. A named database
+         * lock lets exactly one run; the others leave at once. It is released when this process ends,
+         * however it ends.
+         */
+        $w266Lock = 'mixxtune_publish_due_imports:'.DB::connection()->getDatabaseName();
+        $w266HasLock = false;
+
+        if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            $w266Got = DB::selectOne('SELECT GET_LOCK(?, 0) AS got', [$w266Lock]);
+
+            if ((int) ($w266Got->got ?? 0) !== 1) {
+                $this->info('Another publisher is already running - nothing to do.');
+
+                return self::SUCCESS;
+            }
+
+            $w266HasLock = true;
+        }
+
+        try {
+            return $this->w266Publish($publisher, $limit);
+        } finally {
+            if ($w266HasLock) {
+                try {
+                    DB::selectOne('SELECT RELEASE_LOCK(?) AS freed', [$w266Lock]);
+                } catch (Throwable $e) {
+                    /* the lock goes with the connection anyway */
+                }
+            }
+        }
+    }
+
+    private function w266Publish(
+        ReportImportScheduledPublisher $publisher,
+        int $limit
+    ): int {
         $ids = DB::table('report_imports')
             ->where(
                 'financial_status',

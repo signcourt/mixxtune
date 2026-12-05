@@ -312,6 +312,7 @@ class ReportImportPublicationMaterializer
                 }
 
                 $materialized = [];
+                $w266CurrencyRows = []; /* W266 MIXXTUNE_PUBLISH_SPEED: a currency's line ids, read once */
                 $month =
                     (string)
                     $preview['reporting_month'];
@@ -637,7 +638,7 @@ class ReportImportPublicationMaterializer
                                 0.0
                             );
 
-                    $currencyRowIds =
+                    $w266CurrencyRows[$currency] ??=
                         DB::table('report_rows')
                             ->where(
                                 'report_import_id',
@@ -657,6 +658,8 @@ class ReportImportPublicationMaterializer
                                     (int) $id
                             )
                             ->flip();
+
+                    $currencyRowIds = $w266CurrencyRows[$currency];
 
                     $allocations =
                         array_values(
@@ -704,33 +707,34 @@ class ReportImportPublicationMaterializer
                         )
                         as $chunk
                     ) {
+                        /*
+                         * W266 MIXXTUNE_PUBLISH_SPEED (batches)
+                         * Was: one "does it exist" question and one insert per line (two round trips x
+                         * tens of thousands of lines). Now one question and one insert per 500 lines.
+                         * Same rule: a line already in the statement is never written again; the
+                         * Unique(statement_id, report_row_id) index stays the last guard.
+                         */
+                        $w266Have = DB::table('royalty_allocations')
+                            ->where('royalty_statement_id', $statement->id)
+                            ->whereIn('report_row_id', array_map(fn ($a) => $a['report_row_id'], $chunk))
+                            ->pluck('report_row_id')
+                            ->map(fn ($id) => (int) $id)
+                            ->flip();
+                        $w266Batch = [];
+
                         foreach (
                             $chunk
                             as $allocation
                         ) {
-                            $exists =
-                                DB::table(
-                                    'royalty_allocations'
-                                )
-                                    ->where(
-                                        'royalty_statement_id',
-                                        $statement->id
-                                    )
-                                    ->where(
-                                        'report_row_id',
-                                        $allocation[
-                                            'report_row_id'
-                                        ]
-                                    )
-                                    ->exists();
+                            $exists = $w266Have->has((int) $allocation['report_row_id']);
 
                             if ($exists) {
                                 continue;
                             }
 
-                            DB::table(
-                                'royalty_allocations'
-                            )->insert([
+                            $w266Have->put((int) $allocation['report_row_id'], true);
+
+                            $w266Batch[] = ([
                                 'public_id' =>
                                     (string)
                                     Str::ulid(),
@@ -776,6 +780,10 @@ class ReportImportPublicationMaterializer
                             ]);
 
                             $inserted++;
+                        }
+
+                        if ($w266Batch !== []) {
+                            DB::table('royalty_allocations')->insert($w266Batch);
                         }
                     }
 
