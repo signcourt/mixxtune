@@ -594,10 +594,7 @@ export default function Index({
                                                             value,
                                                             name
                                                         ) => [
-                                                            moneyFormat(
-                                                                value,
-                                                                financialCurrency
-                                                            ),
+                                                            `${(financialPlatformTotal > 0 ? (Number(value || 0) / financialPlatformTotal) * 100 : 0).toFixed(1)}%`,
                                                             name ||
                                                                 'Unknown Store',
                                                         ]}
@@ -672,10 +669,7 @@ export default function Index({
                                                             </div>
 
                                                             <span className="shrink-0 font-bold text-slate-900">
-                                                                {share.toFixed(
-                                                                    1
-                                                                )}
-                                                                %
+                                                                {/* W271 MIXXTUNE_RING_AMOUNTS */ moneyFormat(value, financialCurrency)}
                                                             </span>
                                                         </div>
                                                     );
@@ -751,10 +745,7 @@ export default function Index({
                                                         value,
                                                         name
                                                     ) => [
-                                                        moneyFormat(
-                                                            value,
-                                                            financialCurrency
-                                                        ),
+                                                        `${(financialCountryTotal > 0 ? (Number(value || 0) / financialCountryTotal) * 100 : 0).toFixed(1)}%`,
                                                         name ||
                                                             'Unknown Country',
                                                     ]}
@@ -828,10 +819,7 @@ export default function Index({
                                                         </div>
 
                                                         <span className="shrink-0 font-bold text-slate-900">
-                                                            {share.toFixed(
-                                                                1
-                                                            )}
-                                                            %
+                                                            {/* W271 MIXXTUNE_RING_AMOUNTS */ moneyFormat(value, financialCurrency)}
                                                         </span>
                                                     </div>
                                                 );
