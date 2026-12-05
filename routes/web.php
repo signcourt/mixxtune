@@ -1805,6 +1805,14 @@ Route::middleware(['auth', 'verified'])
     )
     ->name('v2.analytics.index');
 
+/* W273 MIXXTUNE_ANALYTICS_DRILL */
+Route::middleware(['auth', 'verified'])
+    ->get(
+        '/analytics/detail',
+        [\App\Http\Controllers\V2\AnalyticsController::class, 'detail']
+    )
+    ->name('v2.analytics.detail');
+
 Route::middleware(['auth', 'verified'])
     ->get(
         '/analytics/export',

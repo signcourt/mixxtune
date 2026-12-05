@@ -440,6 +440,70 @@ class AnalyticsController extends Controller
             ->emptyRevenueVisibility();
     }
 
+    /**
+     * W273 MIXXTUNE_ANALYTICS_DRILL
+     * The page behind a click in Analytics: an artist's or a label's songs, or a song's stores.
+     * Same scope (the viewer's own circle), same filters and the same money as the Analytics page.
+     */
+    public function detail(
+        Request $request,
+        PermissionService $permissions,
+        ReportAnalyticsService $analytics
+    ): Response {
+        $user = $request->user();
+
+        $permissions->authorize($user, 'reports.view');
+
+        $role = $permissions->role($user);
+        $owner = in_array($role, ['label', 'artist'], true);
+        \App\Services\V2\ReportAnalyticsService::$ownerMoney = $owner;
+
+        $by = (string) $request->input('by', '');
+        abort_unless(in_array($by, ['artist', 'label', 'track'], true), 404);
+
+        $name = mb_substr(trim((string) $request->input('d_name', '')), 0, 255);
+        $artist = mb_substr(trim((string) $request->input('d_artist', '')), 0, 255);
+        $isrc = mb_substr(trim((string) $request->input('d_isrc', '')), 0, 40);
+        abort_if($name === '' && $isrc === '', 404);
+
+        $filters = $this->filters($request);
+        $preview = in_array($role, ['admin', 'super_admin'], true) && $request->boolean('preview');
+
+        $base = $analytics->scopedQuery($user, $permissions, $preview);
+
+        /* like the Analytics page: without a chosen period, the newest reporting month */
+        if (empty($filters['month']) && empty($filters['from_month']) && empty($filters['to_month'])) {
+            $latest = (clone $base)->whereNotNull('reporting_month')->where('reporting_month', '!=', '')->max('reporting_month');
+
+            if ($latest) {
+                $filters['month'] = (string) $latest;
+            }
+        }
+
+        $slice = $analytics->drill($analytics->applyFilters(clone $base, $filters), $by, $name, $isrc);
+
+        /* through the same service as the lists, so a sub-label's figures are scaled exactly like on the Analytics page */
+        $totals = $analytics->summary(clone $slice);
+        $currency = (clone $slice)->whereNotNull('currency')->where('currency', '!=', '')->max('currency');
+
+        return Inertia::render('V2/Analytics/Detail', [
+            'role' => $role,
+            'by' => $by,
+            'name' => $name !== '' ? $name : $isrc,
+            'artist' => $artist,
+            'isrc' => $isrc,
+            'filters' => $filters,
+            'preview' => $preview,
+            'moneyLabel' => $owner ? 'Your earnings' : 'Gross Revenue',
+            'currency' => (string) ($currency ?: 'INR'),
+            'total' => (float) ($owner ? ($totals['earnings'] ?? 0) : ($totals['collected_revenue'] ?? 0)),
+            'streams' => (float) ($totals['streams'] ?? 0),
+            'tracks' => $by === 'track' ? [] : $analytics->topTracks(clone $slice, 1000),
+            'stores' => $analytics->topPlatforms(clone $slice, 200),
+            'countries' => $by === 'track' ? $analytics->topCountries(clone $slice, 300) : [],
+        ]);
+    }
+
     public function index(
         Request $request,
         PermissionService $permissions,

@@ -153,9 +153,11 @@ function EmptyState({ text = 'No data available.' }) {
     );
 }
 
+/* W273 MIXXTUNE_ANALYTICS_DRILL (list): with onPick a line is a link to its detail page */
 function Ranking({
     rows = [],
     currency = 'INR',
+    onPick = null,
 }) {
     if (!rows.length) {
         return <EmptyState />;
@@ -177,7 +179,12 @@ function Ranking({
                     : 0;
 
                 return (
-                    <div key={`${row.name}-${index}`}>
+                    <div
+                        key={`${row.name}-${index}`}
+                        onClick={onPick ? () => onPick(row) : undefined}
+                        title={onPick ? 'Click to see the songs' : undefined}
+                        className={onPick ? '-mx-2 cursor-pointer rounded-xl px-2 py-1 transition hover:bg-slate-50' : undefined}
+                    >
                         <div className="mb-2 flex items-center justify-between gap-4">
                             <div className="min-w-0">
                                 <div className="truncate text-sm font-semibold text-slate-800">
@@ -248,6 +255,16 @@ export default function Index({
 
     const primaryCurrency =
         currencySummary?.[0]?.currency || 'INR';
+
+    /* W273 MIXXTUNE_ANALYTICS_DRILL: the detail page gets the period and filters this page is showing */
+    const openDetail = (extra) => {
+        const keep = {};
+        Object.entries(filters || {}).forEach(([key, value]) => {
+            if (value !== null && value !== undefined && value !== '') keep[key] = value;
+        });
+        if (preview) keep.preview = 1;
+        router.get('/analytics/detail', { ...keep, ...extra });
+    };
 
     const [trackSort, setTrackSort] = useState({
         key: 'collected_revenue',
@@ -1100,6 +1117,7 @@ export default function Index({
                                 <Ranking
                                     rows={topArtists}
                                     currency={primaryCurrency}
+                                    onPick={(row) => openDetail({ by: 'artist', d_name: row.name })}
                                 />
                             </div>
                         </div>
@@ -1132,6 +1150,7 @@ export default function Index({
                                 <Ranking
                                     rows={topLabels}
                                     currency={primaryCurrency}
+                                    onPick={(row) => openDetail({ by: 'label', d_name: row.name })}
                                 />
                             </div>
                         </div>
@@ -1190,7 +1209,9 @@ export default function Index({
                                                 (track, index) => (
                                                     <tr
                                                         key={`${track.track_id ?? index}-${track.isrc ?? index}`}
-                                                        className="hover:bg-slate-50"
+                                                        onClick={() => openDetail({ by: 'track', d_name: track.title || '', d_artist: track.artist || '', d_isrc: track.isrc || '' })}
+                                                        title="Click to see the stores of this song"
+                                                        className="cursor-pointer hover:bg-slate-50"
                                                     >
                                                         <td className="px-5 py-4 text-sm text-slate-400">
                                                             {index + 1}

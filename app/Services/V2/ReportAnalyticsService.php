@@ -484,6 +484,32 @@ class ReportAnalyticsService
         return $query;
     }
 
+    /**
+     * W273 MIXXTUNE_ANALYTICS_DRILL: narrows an (already scoped and filtered) query to one artist, one label or
+     * one song - with the very same keys the Top Artists / Top Labels / Top Tracks lists group by.
+     */
+    public function drill(Builder $query, string $by, string $name, string $isrc = ''): Builder
+    {
+        $name = mb_strtolower(trim($name));
+
+        if ($by === 'artist') {
+            return $query->whereRaw('LOWER(TRIM('.self::W216_ARTIST.')) = ?', [$name]);
+        }
+
+        if ($by === 'label') {
+            return $query->whereRaw("LOWER(TRIM(COALESCE((SELECT w273l.name FROM labels w273l WHERE w273l.id = report_rows.label_id), NULLIF(label_name, ''), 'Unknown Label'))) = ?", [$name]);
+        }
+
+        $isrc = mb_strtolower(trim($isrc));
+
+        if ($isrc !== '') {
+            return $query->whereRaw("LOWER(TRIM(COALESCE(isrc, ''))) = ?", [$isrc]);
+        }
+
+        /* a song without ISRC: its lines are the ones without ISRC that carry this title */
+        return $query->whereRaw("TRIM(COALESCE(isrc, '')) = ''")->whereRaw("LOWER(TRIM(COALESCE(track_title, ''))) = ?", [$name]);
+    }
+
     public function summary(
         Builder $query
     ): array {
