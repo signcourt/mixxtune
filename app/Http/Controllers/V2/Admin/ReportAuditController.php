@@ -21,7 +21,8 @@ class ReportAuditController extends Controller
             trim((string) $request->input('month', '')) ?: null,
             trim((string) $request->input('compare', '')) ?: null,
             (int) $request->input('drop', ReportAuditService::DEFAULT_DROP),
-            (float) $request->input('min', ReportAuditService::DEFAULT_MIN)
+            (float) $request->input('min', ReportAuditService::DEFAULT_MIN),
+            $request->boolean('company')
         );
     }
 
@@ -45,6 +46,19 @@ class ReportAuditController extends Controller
         ]);
     }
 
+    /** W277: the owner's own "should be" price per stream for one store (empty = no price of his own). */
+    public function saveRate(Request $request, ReportAuditService $audit)
+    {
+        $data = $request->validate([
+            'store' => ['required', 'string', 'max:191'],
+            'rate' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+        ]);
+
+        $audit->saveTarget($data['store'], isset($data['rate']) && $data['rate'] !== '' ? (float) $data['rate'] : null, $request->user()?->id);
+
+        return back();
+    }
+
     public function export(Request $request, ReportAuditService $audit): StreamedResponse
     {
         @set_time_limit(180);
@@ -59,6 +73,7 @@ class ReportAuditController extends Controller
         $song = ['ISRC' => 'isrc', 'Track title' => 'title', 'Track Artist' => 'artist', 'Label' => 'label'];
         $layouts = [
             'stores' => ['list' => 'stores', 'cols' => ['Store' => 'name', 'Remark' => 'flags', 'Collected '.$month => 'amount', 'Collected '.$compare => 'prev_amount', 'Difference' => 'difference', 'Change %' => 'change', 'Streams '.$month => 'streams', 'Streams '.$compare => 'prev_streams', 'Per stream '.$month => 'rate', 'Per stream '.$compare => 'prev_rate', 'Per stream change %' => 'rate_change', 'Average of earlier months' => 'avg_amount', 'Sale months from' => 'sale_from', 'Sale months to' => 'sale_to', 'Lines' => 'lines']],
+            'perstream' => ['list' => 'stores', 'cols' => ['Store' => 'name', 'Streams '.$month => 'streams', 'Collected '.$month => 'amount', 'Per stream '.$month => 'rate', 'Usual per stream (earlier months)' => 'usual_rate', 'Should be per stream (our own)' => 'target_rate', 'Compared against' => 'basis', 'Should have been' => 'expected', 'Short by' => 'short', 'Against that %' => 'short_percent', 'Short by, all months shown (own price only)' => 'short_running']],
             'missing' => ['list' => 'missing', 'cols' => $song + ['Store' => 'store', 'Collected '.$compare => 'prev_amount', 'Streams '.$compare => 'prev_streams', 'Collected '.$month => null]],
             'rate' => ['list' => 'rate_drops', 'cols' => $song + ['Store' => 'store', 'Streams '.$month => 'streams', 'Collected '.$month => 'amount', 'Per stream '.$month => 'rate', 'Streams '.$compare => 'prev_streams', 'Collected '.$compare => 'prev_amount', 'Per stream '.$compare => 'prev_rate', 'Per stream change %' => 'rate_change', 'Short by (at last month rate)' => 'short']],
             'drops' => ['list' => 'song_drops', 'cols' => $song + ['Collected '.$month => 'amount', 'Collected '.$compare => 'prev_amount', 'Difference' => 'difference', 'Change %' => 'change', 'Streams '.$month => 'streams', 'Streams '.$compare => 'prev_streams', 'Stores '.$month => 'stores_now', 'Stores '.$compare => 'stores_before']],

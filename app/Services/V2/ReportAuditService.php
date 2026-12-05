@@ -25,6 +25,16 @@ class ReportAuditService
     public const DEFAULT_DROP = 40;
     public const DEFAULT_MIN = 100;
 
+    /* W277: "by company" - every store name that starts with a company's name is that company */
+    private const FAMILIES = [
+        'amazon' => 'Amazon', 'youtube' => 'YouTube', 'apple' => 'Apple', 'itunes' => 'Apple', 'spotify' => 'Spotify',
+        'jiosaavn' => 'JioSaavn', 'jiosaavan' => 'JioSaavn', 'saavn' => 'JioSaavn', 'gaana' => 'Gaana', 'wynk' => 'Wynk Music',
+        'tiktok' => 'TikTok', 'facebook' => 'Facebook', 'instagram' => 'Instagram', 'snap' => 'Snapchat', 'resso' => 'Resso',
+        'hungama' => 'Hungama', 'deezer' => 'Deezer', 'tidal' => 'Tidal',
+    ];
+
+    private bool $byCompany = false;
+
     private function mysql(): bool
     {
         return in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
@@ -35,7 +45,62 @@ class ReportAuditService
     {
         $e = "LOWER(TRIM(COALESCE(rr.platform, '')))";
 
+        if ($this->byCompany) {
+            $flat = "LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(rr.platform, '')), ' ', ''), '-', ''), '_', ''))";
+            $case = 'CASE';
+            foreach (self::FAMILIES as $prefix => $name) {
+                $case .= ' WHEN '.$flat." LIKE '".$prefix."%' THEN '".strtolower($name)."'";
+            }
+            $e = $case.' ELSE '.$e.' END';
+        }
+
         return $this->mysql() ? 'MD5('.$e.')' : $e;
+    }
+
+    /** The name a store is shown under (and under which its "should be" price is kept). */
+    private function storeName(string $name): string
+    {
+        if ($this->byCompany) {
+            $flat = strtolower(str_replace([' ', '-', '_'], '', trim($name)));
+            foreach (self::FAMILIES as $prefix => $family) {
+                if (str_starts_with($flat, $prefix)) {
+                    return $family;
+                }
+            }
+        }
+
+        return $name;
+    }
+
+    public static function targetKey(string $name): string
+    {
+        return mb_strtolower(trim($name));
+    }
+
+    /** @return array<string, float> the owner's own "should be" price per stream, by store */
+    public function targets(): array
+    {
+        try {
+            if (! \Illuminate\Support\Facades\Schema::hasTable('report_check_rates')) {
+                return [];
+            }
+
+            return DB::table('report_check_rates')->whereNotNull('rate')->where('rate', '>', 0)->pluck('rate', 'store_key')->map(fn ($r) => (float) $r)->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    public function saveTarget(string $store, ?float $rate, ?int $userId): void
+    {
+        $key = self::targetKey($store);
+        $values = ['store_name' => mb_substr(trim($store), 0, 191), 'rate' => $rate !== null && $rate > 0 ? $rate : null, 'updated_by' => $userId, 'updated_at' => now()];
+
+        if (DB::table('report_check_rates')->where('store_key', $key)->exists()) {
+            DB::table('report_check_rates')->where('store_key', $key)->update($values);
+        } else {
+            DB::table('report_check_rates')->insert($values + ['store_key' => $key, 'created_at' => now()]);
+        }
     }
 
     /** One song = its ISRC without dashes, spaces and letter case. */
@@ -67,8 +132,10 @@ class ReportAuditService
             ->all());
     }
 
-    public function audit(?string $month = null, ?string $compare = null, int $drop = self::DEFAULT_DROP, float $min = self::DEFAULT_MIN): array
+    public function audit(?string $month = null, ?string $compare = null, int $drop = self::DEFAULT_DROP, float $min = self::DEFAULT_MIN, bool $byCompany = false): array
     {
+        $this->byCompany = $byCompany;
+
         $months = $this->months();
 
         if ($months === []) {
@@ -81,12 +148,13 @@ class ReportAuditService
         $drop = max(10, min(95, $drop));
         $min = max(0, $min);
 
-        $key = 'w275:audit:'.ReportDataStamp::value().':'.sha1(json_encode([$month, $compare, $drop, $min]));
+        $targets = $this->targets();
+        $key = 'w277:audit:'.ReportDataStamp::value().':'.sha1(json_encode([$month, $compare, $drop, $min, $byCompany, $targets]));
 
-        return ReportDataStamp::remember($key, 3600, fn () => $this->build($months, $month, $compare, $older, $drop, $min));
+        return ReportDataStamp::remember($key, 3600, fn () => $this->build($months, $month, $compare, $older, $drop, $min, $targets));
     }
 
-    private function build(array $months, string $month, ?string $compare, array $older, int $drop, float $min): array
+    private function build(array $months, string $month, ?string $compare, array $older, int $drop, float $min, array $targets = []): array
     {
         $dropF = $drop / 100;
         $history = array_slice($older, 0, 5);          /* up to five months before the chosen one */
@@ -104,7 +172,7 @@ class ReportAuditService
         $stores = [];
         foreach ($storeRows as $r) {
             $k = (string) $r->k;
-            $stores[$k]['name'] = $stores[$k]['name'] ?? ((string) ($r->name ?: 'Unknown'));
+            $stores[$k]['name'] = $stores[$k]['name'] ?? $this->storeName((string) ($r->name ?: 'Unknown'));
             $stores[$k]['m'][(string) $r->m] = [
                 'amount' => (float) $r->amount, 'streams' => (float) $r->streams, 'lines' => (int) $r->lines_count,
                 'sale_from' => (string) $r->sale_from, 'sale_to' => (string) $r->sale_to,
@@ -146,7 +214,43 @@ class ReportAuditService
                 }
             }
 
+            /* W277 pay per stream: this month against the store's own usual price (all earlier months of the
+               window together) and against the owner's "should be" price when one is set */
+            $hAmount = 0.0;
+            $hStreams = 0.0;
+            foreach ($history as $h) {
+                if (isset($s['m'][$h]) && $s['m'][$h]['streams'] > 0) {
+                    $hAmount += $s['m'][$h]['amount'];
+                    $hStreams += $s['m'][$h]['streams'];
+                }
+            }
+            $usual = $hStreams > 0 ? $hAmount / $hStreams : null;
+            $target = $targets[self::targetKey($s['name'])] ?? null;
+            $basis = $target ?? $usual;
+            $curStreamsAll = (float) ($cur['streams'] ?? 0);
+            $expected = $basis !== null && $curStreamsAll > 0 ? $basis * $curStreamsAll : null;
+            $short = $expected !== null ? $expected - $curAmt : null;
+
+            /* against the "should be" price, month by month: how the loss adds up */
+            $run = null;
+            if ($target !== null) {
+                $run = 0.0;
+                foreach ($window as $w) {
+                    if (isset($s['m'][$w]) && $s['m'][$w]['streams'] > 0) {
+                        $run += max(0.0, $target * $s['m'][$w]['streams'] - $s['m'][$w]['amount']);
+                    }
+                }
+            }
+
             $storeList[] = [
+                'usual_rate' => $usual !== null ? round($usual, 6) : null,
+                'target_rate' => $target,
+                'basis' => $target !== null ? 'target' : ($usual !== null ? 'usual' : null),
+                'expected' => $expected !== null ? round($expected, 2) : null,
+                'short' => $short !== null ? round($short, 2) : null,
+                'short_percent' => $expected !== null && $expected > 0 ? round(($curAmt - $expected) / $expected * 100, 1) : null,
+                'short_running' => $run !== null ? round($run, 2) : null,
+                'rates' => array_map(fn ($w) => isset($s['m'][$w]) && $s['m'][$w]['streams'] > 0 ? round($s['m'][$w]['amount'] / $s['m'][$w]['streams'], 6) : null, $window),
                 'name' => $s['name'],
                 'amount' => round($curAmt, 2),
                 'streams' => (float) ($cur['streams'] ?? 0),
@@ -333,6 +437,11 @@ class ReportAuditService
             'stores' => $storeList,
             'stores_flagged' => count($flagged),
             'stores_missing' => count(array_filter($storeList, fn ($s) => in_array('missing', $s['flags'], true))),
+            'by_company' => $this->byCompany,
+            'window' => $window,
+            'short_total' => round(array_sum(array_map(fn ($s) => max(0.0, (float) ($s['short'] ?? 0)), $storeList)), 2),
+            'short_running_total' => round(array_sum(array_map(fn ($s) => (float) ($s['short_running'] ?? 0), $storeList)), 2),
+            'targets_set' => count($targets),
             'missing' => $missing,
             'rate_drops' => $rateDrops,
             'song_drops' => $songDrops,

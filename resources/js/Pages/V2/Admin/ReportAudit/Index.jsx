@@ -1,5 +1,6 @@
 import { Head, router } from '@inertiajs/react';
-import { AlertTriangle, CheckCircle2, Download, Music2, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, Coins, Download, Music2, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
 
 import PanelLayout from '@/V2/Shared/Layouts/PanelLayout';
 
@@ -83,7 +84,7 @@ function Section({ icon: Icon, title, text, count, listed, shown, exportHref, ch
 
 const th = 'px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500';
 const thr = `${th} text-right`;
-const td = 'px-4 py-3 text-sm text-slate-700';
+const td = 'px-4 py-3 text-sm';
 const tdr = `${td} text-right`;
 
 function Song({ row }) {
@@ -123,11 +124,12 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
     }
 
     const { month, compare, counts = {}, now = {}, before = null } = audit;
-    const params = { month, compare: compare || undefined, drop: audit.drop, min: audit.min };
+    const params = { month, compare: compare || undefined, drop: audit.drop, min: audit.min, company: audit.by_company ? 1 : undefined };
     const go = (change) => router.get('/super-admin/report-check', { ...params, ...change }, { preserveScroll: true });
     const csv = (section) => {
         const query = new URLSearchParams({ section, month, drop: audit.drop, min: audit.min });
         if (compare) query.set('compare', compare);
+        if (audit.by_company) query.set('company', '1');
         return `/super-admin/report-check/export?${query.toString()}`;
     };
 
@@ -135,6 +137,10 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
     const nowRate = now.streams > 0 ? now.amount / now.streams : null;
     const beforeRate = before && before.streams > 0 ? before.amount / before.streams : null;
     const rateChange = nowRate !== null && beforeRate ? ((nowRate - beforeRate) / beforeRate) * 100 : null;
+    /* W277: stores that reported streams this month, biggest shortfall first */
+    const perStream = (audit.stores || [])
+        .filter((s) => Number(s.streams) > 0)
+        .sort((a, b) => Number(b.short ?? -Infinity) - Number(a.short ?? -Infinity));
     const input = 'rounded-xl border border-slate-300 bg-white py-2 pl-3 pr-9 text-sm text-slate-800 shadow-sm';
 
     return (
@@ -160,6 +166,13 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
                                     {(audit.compare_options || []).map((m) => (
                                         <option key={m} value={m}>{monthName(m)}</option>
                                     ))}
+                                </select>
+                            </label>
+                            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                Store names
+                                <select className={`mt-1 block ${input}`} value={audit.by_company ? '1' : ''} onChange={(e) => go({ company: e.target.value || undefined })}>
+                                    <option value="">As written in the reports</option>
+                                    <option value="1">One company, one name</option>
                                 </select>
                             </label>
                             <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -236,7 +249,7 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
                                     <th className={th}>Sale months</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
                                 {(audit.stores || []).map((s, index) => (
                                     <tr key={`${s.name}-${index}`} className="hover:bg-slate-50">
                                         <td className={`${td} font-semibold text-slate-900`}>{s.name}</td>
@@ -269,6 +282,59 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
                     </Section>
 
                     <Section
+                        icon={Coins}
+                        title="Pay per stream - what should have come"
+                        count={perStream.filter((s) => Number(s.short) > 0).length}
+                        text={`For every store: what it paid for one stream in ${monthName(month)}, what it usually paid (all earlier months shown here together), and what the streams of ${monthName(month)} would have brought at that price. Type your own "should be" price for a store and save it - then that price is used instead, and the loss of all months shown is added up. At these prices ${monthName(month)} is short by ${money(audit.short_total)}${audit.targets_set ? `; against your own prices the months shown are short by ${money(audit.short_running_total)}` : ''}.`}
+                        exportHref={csv('perstream')}
+                    >
+                        <table className="min-w-full">
+                            <thead className="bg-slate-50">
+                                <tr>
+                                    <th className={th}>Store</th>
+                                    <th className={thr}>Streams</th>
+                                    <th className={thr}>Paid</th>
+                                    <th className={thr}>Per stream now</th>
+                                    <th className={thr}>Usual per stream</th>
+                                    <th className={th}>Should be (your price)</th>
+                                    <th className={thr}>Should have come</th>
+                                    <th className={thr}>Short by</th>
+                                    <th className={thr}>All months shown</th>
+                                    <th className={th}>Per stream, month by month</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
+                                {perStream.length ? (
+                                    perStream.map((s, index) => (
+                                        <tr key={`${s.name}-ps-${index}`} className="hover:bg-slate-50">
+                                            <td className={`${td} font-semibold text-slate-900`}>{s.name}</td>
+                                            <td className={tdr}>{num(s.streams)}</td>
+                                            <td className={tdr}>{money(s.amount)}</td>
+                                            <td className={`${tdr} font-bold text-slate-950`}>{rate(s.rate)}</td>
+                                            <td className={tdr}>{rate(s.usual_rate)}</td>
+                                            <td className={td}><RateBox store={s.name} value={s.target_rate} /></td>
+                                            <td className={tdr}>
+                                                {s.expected === null ? '—' : money(s.expected)}
+                                                {s.basis && <div className="text-[11px] text-slate-400">{s.basis === 'target' ? 'at your price' : 'at the usual price'}</div>}
+                                            </td>
+                                            <td className={`${tdr} font-bold ${Number(s.short) > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                                                {s.short === null ? '—' : Number(s.short) > 0 ? money(s.short) : 'Nothing'}
+                                                {s.short_percent !== null && Number(s.short) > 0 && <div className="text-[11px] font-semibold">{pct(s.short_percent)}</div>}
+                                            </td>
+                                            <td className={`${tdr} ${Number(s.short_running) > 0 ? 'font-semibold text-red-600' : ''}`}>{s.short_running === null ? '—' : money(s.short_running)}</td>
+                                            <td className={`${td} whitespace-nowrap text-xs text-slate-500`}>
+                                                {(audit.window || []).map((m, i) => (s.rates?.[i] === null || s.rates?.[i] === undefined ? null : `${monthName(m)} ${rate(s.rates[i])}`)).filter(Boolean).slice(0, 4).join('  ·  ') || '—'}
+                                            </td>
+                                        </tr>
+                                    ))
+                                ) : (
+                                    <Empty cols={10} text="No store reported streams this month." />
+                                )}
+                            </tbody>
+                        </table>
+                    </Section>
+
+                    <Section
                         icon={Search}
                         title="Songs missing at a store"
                         count={counts.missing}
@@ -287,7 +353,7 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
                                     <th className={thr}>{monthName(month)}</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
                                 {(audit.missing || []).length ? (
                                     audit.missing.map((r, index) => (
                                         <tr key={`${r.isrc}-${r.store}-${index}`} className="hover:bg-slate-50">
@@ -327,7 +393,7 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
                                     <th className={thr}>Short by</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
                                 {(audit.rate_drops || []).length ? (
                                     audit.rate_drops.map((r, index) => (
                                         <tr key={`${r.isrc}-${r.store}-${index}`} className="hover:bg-slate-50">
@@ -377,6 +443,37 @@ export default function Index({ role = 'super_admin', audit = {}, shown = 150 })
     );
 }
 
+/* W277: the owner's own "should be" price per stream for one store */
+function RateBox({ store, value }) {
+    const [text, setText] = useState(value === null || value === undefined ? '' : String(value));
+    const [busy, setBusy] = useState(false);
+    const changed = text !== (value === null || value === undefined ? '' : String(value));
+    const save = () => {
+        setBusy(true);
+        router.post('/super-admin/report-check/rate', { store, rate: text === '' ? null : text }, { preserveScroll: true, onFinish: () => setBusy(false) });
+    };
+
+    return (
+        <div className="flex items-center gap-1.5">
+            <span className="text-xs text-slate-400">₹</span>
+            <input
+                type="number"
+                min="0"
+                step="any"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="none"
+                className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800"
+            />
+            {changed && (
+                <button type="button" onClick={save} disabled={busy} className="rounded-lg bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-60">
+                    {busy ? '…' : 'Save'}
+                </button>
+            )}
+        </div>
+    );
+}
+
 function SongChange({ rows, month, compare, empty, good = false }) {
     return (
         <table className="min-w-full">
@@ -391,7 +488,7 @@ function SongChange({ rows, month, compare, empty, good = false }) {
                     <th className={thr}>Stores now / before</th>
                 </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 text-slate-700">
                 {rows.length ? (
                     rows.map((r, index) => (
                         <tr key={`${r.isrc}-${index}`} className="hover:bg-slate-50">

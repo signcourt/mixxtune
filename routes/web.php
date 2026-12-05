@@ -870,6 +870,15 @@ Route::middleware([
                 ]
             )->name('report-check.export');
 
+            /* W277: the super admin's own "should be" price per stream */
+            Route::post(
+                '/report-check/rate',
+                [
+                    \App\Http\Controllers\V2\Admin\ReportAuditController::class,
+                    'saveRate',
+                ]
+            )->name('report-check.rate');
+
             Route::get(
                 '/unmapped-revenue',
                 [
