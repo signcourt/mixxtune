@@ -54,6 +54,30 @@ class PayoutDesk
         }
     }
 
+    public const COMPANY_MISSING = 'Company legal name and address are not filled in Master Settings (Company profile) - the payout document cannot be made';
+
+    /** W280: the payout document needs the company's legal name and address (Master Settings -> Company profile). */
+    public static function companyReady(): bool
+    {
+        try {
+            $company = DB::table('system_settings')->where('group', 'company')->pluck('value', 'key');
+
+            return filled($company['company.legal_name'] ?? null) && filled($company['company.address'] ?? null);
+        } catch (\Throwable $e) {
+            return true; /* never block a payment because this check itself failed */
+        }
+    }
+
+    /** W280: a clear message instead of an error page. */
+    public static function assertCompanyReady(): void
+    {
+        if (! self::companyReady()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'payment_reference' => 'Not saved: '.self::COMPANY_MISSING.'. A Super Admin fills Master Settings → Company profile (Legal name, Address) once; then Mark Paid works. Nothing was changed.',
+            ]);
+        }
+    }
+
     /** One approved request with everything needed to send the money. */
     public static function row(WithdrawalRequest $w): array
     {
@@ -75,6 +99,10 @@ class PayoutDesk
             } catch (\Throwable $e) {
                 report($e);
             }
+        }
+
+        if (! self::companyReady()) {
+            $problems[] = self::COMPANY_MISSING; /* W280 company details */
         }
 
         $gateway = $w->status === 'processing' || \App\Models\Finance\BankPayout::query()->where('withdrawal_id', $w->id)->whereNotIn('status', \App\Models\Finance\BankPayout::FAILED)->exists();

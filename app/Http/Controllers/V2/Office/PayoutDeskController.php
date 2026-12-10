@@ -60,6 +60,8 @@ class PayoutDeskController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages(['payment_reference' => 'This request is being paid through Razorpay - it turns Paid by itself.']);
         }
 
+        PayoutDesk::assertCompanyReady(); /* W280 */
+
         /* the same guards as on the Super Admin page: bank-change hold, KYC, e-mailed code (and second approval when on) */
         app(\App\Services\V2\BankChangeGuard::class)->assertPayoutAllowed((int) $withdrawal->user_id);
         app(\App\Services\V2\ActionOtpGuard::class)->require(

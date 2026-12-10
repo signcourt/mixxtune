@@ -123,6 +123,9 @@ class WithdrawalManagementController extends Controller
                 if ($w->user && !$service->withdrawalEnabledFor($w->user)) {
                     $problems[] = 'Withdrawals suspended for this owner';
                 }
+                if (in_array($w->status, ['approved', 'processing'], true) && ! \App\Services\V2\PayoutDesk::companyReady()) {
+                    $problems[] = \App\Services\V2\PayoutDesk::COMPANY_MISSING; /* W280 company details */
+                }
             }
 
             $w->setAttribute('problems', $problems);
@@ -820,6 +823,7 @@ class WithdrawalManagementController extends Controller
         ]);
 
         $this->assertNoRazorpayRunning($withdrawal);
+        \App\Services\V2\PayoutDesk::assertCompanyReady(); /* W280: a clear message instead of an error page */
         /* MIXXTUNE_TWO_STEP_ACTIONS_V1: e-mailed code before money is marked as sent. */
         app(\App\Services\V2\BankChangeGuard::class)->assertPayoutAllowed((int) $withdrawal->user_id);
         app(\App\Services\V2\ActionOtpGuard::class)->require(
