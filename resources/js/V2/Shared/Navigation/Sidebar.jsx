@@ -175,6 +175,7 @@ export default function Sidebar({
                 .filter(
                     (item) =>
                         (item.id !== "sub-earnings" || w226Sub) &&
+                        (item.id !== "office-payouts" || Boolean(page.props?.auth?.payout_desk)) && /* W279 */
                         (item.id !== "mail" || normalizedRole === "super_admin" || mailAccounts > 0) &&
                         (!["distributor-brand", "distributor-sublabels" /* W223 */, "distributor-review" /* W224 */, "distributor-payouts" /* W226 */, "distributor-network" /* W229 */, "distributor-tickets" /* W234 */].includes(item.id) || Boolean(page.props?.distributor?.is_owner && page.props?.distributor?.status === "active")) && /* W221 */
                         ![
@@ -196,7 +197,7 @@ export default function Sidebar({
                         ].includes(item.label),
                 );
         },
-        [role, permissions, page.props?.auth?.mail?.accounts],
+        [role, permissions, page.props?.auth?.mail?.accounts, page.props?.auth?.payout_desk],
     );
 
     const orderedNavigation = useMemo(() => {

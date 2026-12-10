@@ -3627,3 +3627,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/office/admin/worktime/week', [\App\Http\Controllers\V2\Office\WorkClockController::class, 'week'])->middleware('throttle:30,1')->name('v2.office.admin.worktime.week');
 });
+
+/* W279 MIXXTUNE_PAYOUT_DESK: chosen office staff see approved payouts and enter the bank reference */
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/office/payouts', [\App\Http\Controllers\V2\Office\PayoutDeskController::class, 'index'])->name('v2.office.payouts.index');
+    Route::post('/office/payouts/{withdrawal}/paid', [\App\Http\Controllers\V2\Office\PayoutDeskController::class, 'paid'])->whereNumber('withdrawal')->middleware('throttle:30,1,office-payout-paid')->name('v2.office.payouts.paid');
+    Route::post('/office/admin/staff/{user}/payout-desk', [\App\Http\Controllers\V2\Office\OfficeAdminController::class, 'setPayoutDesk'])->whereNumber('user')->middleware('throttle:30,1')->name('v2.office.admin.staff.payout-desk');
+});

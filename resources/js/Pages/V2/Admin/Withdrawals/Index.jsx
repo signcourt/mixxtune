@@ -32,7 +32,7 @@ const REJECT_REASONS = [
 
 const inr = (v) => "₹" + new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v || 0));
 
-export default function Index({ role = "admin", withdrawals = {}, counts = {}, totals = {}, filters = {}, payoutTools = {}, razorpay = {} }) {
+export default function Index({ role = "admin", canDecide = true, withdrawals = {}, counts = {}, totals = {}, filters = {}, payoutTools = {}, razorpay = {} }) {
     const flash = usePage().props?.flash ?? {};
     const pageErrors = usePage().props?.errors ?? {};
     const rows = withdrawals.data ?? [];
@@ -162,7 +162,7 @@ export default function Index({ role = "admin", withdrawals = {}, counts = {}, t
                     </div>
                 ) : (
                     <div className="space-y-3 p-3">
-                        {rows.map((w) => <WithdrawalCard key={w.id} w={w} razorpay={razorpay} />)}
+                        {rows.map((w) => <WithdrawalCard key={w.id} w={w} razorpay={razorpay} canDecide={canDecide} />)}
                     </div>
                 )}
 
@@ -187,7 +187,8 @@ function Info({ label, value, mono = false }) {
     );
 }
 
-function WithdrawalCard({ w, razorpay = {} }) {
+/* W279 MIXXTUNE_PAYOUT_DESK: canDecide = Super Admin. A Manager sees the request and only enters the bank reference. */
+function WithdrawalCard({ w, razorpay = {}, canDecide = true }) {
     const [open, setOpen] = useState(false);
     const [note, setNote] = useState("");
     const [utr, setUtr] = useState("");
@@ -267,7 +268,7 @@ function WithdrawalCard({ w, razorpay = {} }) {
 
             <div className="grid grid-cols-2 gap-2 px-4 pb-4 sm:grid-cols-4">
                 <Info label="KYC" value={w.kyc_status} />
-                <Info label="Account" value={`${w.payout_profile?.masked_bank_account ?? "—"}${w.ifsc ? ` · ${w.ifsc}` : ""}`} mono />
+                <Info label="Account" value={`${w.account_number ? w.account_number : (w.payout_profile?.masked_bank_account ?? "—")}${w.ifsc ? ` · ${w.ifsc}` : ""}`} mono />
                 <Info label="Holder" value={w.holder} />
                 <Info label="Wallet now" value={inr(w.owner_available)} />
                 {d && (
@@ -288,11 +289,12 @@ function WithdrawalCard({ w, razorpay = {} }) {
                         <FileText className="h-3.5 w-3.5" /> Payout document {w.invoice.invoice_number}
                     </a>
                 )}
-                {actionable && !open && (
+                {actionable && !open && (canDecide || w.status !== "pending") && (
                     <button type="button" onClick={() => setOpen(true)} className="h-9 rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white">
-                        {canRazorpay ? (w.status === "pending" ? "Approve & Pay / Reject" : "Pay / Reject") : w.status === "pending" ? "Approve / Reject" : "Mark Paid / Reject"}
+                        {!canDecide ? "Enter bank reference (UTR)" : canRazorpay ? (w.status === "pending" ? "Approve & Pay / Reject" : "Pay / Reject") : w.status === "pending" ? "Approve / Reject" : "Mark Paid / Reject"}
                     </button>
                 )}
+                {actionable && !canDecide && w.status === "pending" && <span className="inline-flex h-9 items-center text-xs font-semibold text-slate-500">Waiting for a Super Admin to approve</span>}
             </div>
 
             {open && (
@@ -304,12 +306,12 @@ function WithdrawalCard({ w, razorpay = {} }) {
                         </label>
                     ) : null}
 
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className={canDecide ? "flex flex-wrap gap-1.5" : "hidden"}>
                         {REJECT_REASONS.map((r) => (
                             <button key={r} type="button" onClick={() => setNote(r)} className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 hover:border-red-300">{r}</button>
                         ))}
                     </div>
-                    <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Note (needed to reject — the owner sees it)" className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+                    <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder={canDecide ? "Note (needed to reject — the owner sees it)" : "Note (optional)"} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
 
                     {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{error}</div>}
                     {canRazorpay && w.metadata?.bank_file_at && (
@@ -337,7 +339,7 @@ function WithdrawalCard({ w, razorpay = {} }) {
                                 <Zap className="h-4 w-4" /> {w.status === "pending" ? "Approve & Pay" : "Pay"} via Razorpay
                             </button>
                         )}
-                        {w.status === "pending" && (
+                        {canDecide && w.status === "pending" && (
                             <button type="button" disabled={busy} onClick={() => send("post", `/admin/withdrawals/${w.id}/approve`, { admin_note: note })} className="h-10 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-50">
                                 {canRazorpay ? "Approve only" : "Approve"}
                             </button>
@@ -356,7 +358,7 @@ function WithdrawalCard({ w, razorpay = {} }) {
                             type="button"
                             disabled={busy || note.trim().length < 3}
                             onClick={() => send("post", `/admin/withdrawals/${w.id}/reject`, { rejection_reason: note }, `Reject ${w.request_number}? ${inr(w.amount)} goes back to the owner's wallet.`)}
-                            className="h-10 rounded-xl border border-red-300 bg-white px-4 text-sm font-semibold text-red-700 disabled:opacity-40"
+                            className={`h-10 rounded-xl border border-red-300 bg-white px-4 text-sm font-semibold text-red-700 disabled:opacity-40 ${canDecide ? "" : "hidden"}`}
                         >
                             Reject
                         </button>
@@ -364,7 +366,7 @@ function WithdrawalCard({ w, razorpay = {} }) {
                             type="button"
                             disabled={busy}
                             onClick={() => send("delete", `/admin/withdrawals/${w.id}`, {}, `Delete ${w.request_number}? Use only for a request made by mistake. ${inr(w.amount)} goes back to the wallet.`)}
-                            className="h-10 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-600 disabled:opacity-50"
+                            className={`h-10 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-600 disabled:opacity-50 ${canDecide ? "" : "hidden"}`}
                         >
                             Delete
                         </button>

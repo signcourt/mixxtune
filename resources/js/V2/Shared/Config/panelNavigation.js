@@ -812,6 +812,8 @@ const staffNavigation = () => [
         href: '/office',
         exact: true,
     },
+    /* W279 MIXXTUNE_PAYOUT_DESK: shown by the sidebar only to staff on the payout desk */
+    { id: 'office-payouts', label: 'Payouts', icon: icons.office, href: '/office/payouts' },
     {
         id: 'notifications',
         label: 'Notifications',
@@ -839,6 +841,7 @@ const workHostNavigation = (role) => [
               { id: 'wh-worktime', label: 'Work time', icon: icons.myOffice, href: '/office/admin/worktime' },
           ]
         : []),
+    ...(role === 'staff' ? [{ id: 'office-payouts', label: 'Payouts', icon: icons.office, href: '/office/payouts' }] : []),
     { id: 'wh-notifications', label: 'Notifications', icon: icons.notifications, href: '/notifications' },
 ];
 

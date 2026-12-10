@@ -11,6 +11,16 @@ export default function Staff({ staff = [], roles = [] }) {
     const [assignFor, setAssignFor] = useState(null);
     /* W250: edit + invitation */
     const [editFor, setEditFor] = useState(null);
+    /* W279 MIXXTUNE_PAYOUT_DESK */
+    const payoutDesk = async (s) => {
+        const on = !s.payout_desk;
+        const msg = on
+            ? `Put ${s.name} on the payout desk?\n\n• sees every APPROVED withdrawal with the owner's full bank account number, IFSC and amount\n• can mark it Paid by entering the bank reference (UTR)\n• cannot approve, reject or delete, and sees no other finance page`
+            : `Take ${s.name} off the payout desk? They will no longer see payouts.`;
+        if (!(await uiConfirm(msg, { okText: on ? 'Yes, put on the desk' : 'Yes, take off' }))) return;
+        router.post(`/office/admin/staff/${s.id}/payout-desk`, { on }, { preserveScroll: true });
+    };
+
     const invite = async (s) => {
         const msg = `E-mail an invitation to ${s.email}?\n\nThey open the link and set their own password (the link works for 7 days).${s.password_set ? '\n\nThey already have a password. Until they open this new link they will be asked to confirm their e-mail again.' : ''}`;
         if (!(await uiConfirm(msg, { okText: 'Yes, send invite' }))) return;
@@ -63,6 +73,7 @@ export default function Staff({ staff = [], roles = [] }) {
                                         <span className="text-xs text-slate-500">{s.open_tasks} open</span>
                                         {s.active && <button onClick={() => setAssignFor(s)} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">Give task</button>}
                                         {s.active && <button onClick={() => invite(s)} className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100">Send invite</button>}
+                                        {s.active && <button onClick={() => payoutDesk(s)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${s.payout_desk ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{s.payout_desk ? 'Payout desk: on' : 'Payout desk'}</button>}
                                         <button onClick={() => setEditFor(s)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</button>
                                         <button onClick={() => setActive(s, !s.active)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">{s.active ? 'Make inactive' : 'Make active'}</button>
                                         <button onClick={() => remove(s)} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Delete</button>

@@ -196,6 +196,9 @@ class HandleInertiaRequests extends Middleware
                         'isSuperAdmin'
                     ],
 
+                /* W279 MIXXTUNE_PAYOUT_DESK: the staff menu shows "Payouts" for people on the desk */
+                'payout_desk' => fn () => \App\Services\V2\PayoutDesk::on($request->user()),
+
                 /* W135 MIXXTUNE_IDLE_LOGOUT: the frontend idle watcher reads this */
                 'idle_minutes' => fn () => $request->user()
                     ? (int) app(\App\Services\V2\SystemSettingService::class)->get('security.idle_minutes', 30)

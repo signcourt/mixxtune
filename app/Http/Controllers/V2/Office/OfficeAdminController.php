@@ -113,6 +113,7 @@ class OfficeAdminController extends Controller
                     'password_set' => (bool) $u->password_set_at,
                     'roles' => FunctionalRole::query()->whereIn('id', $roleIds)->pluck('name'),
                     'open_tasks' => OfficeTask::query()->where('assigned_to', $u->id)->whereIn('status', OfficeTask::OPEN)->count(),
+                    'payout_desk' => \App\Services\V2\PayoutDesk::on($u), /* W279 */
                     /* W249 desks of this person on the Work Station */
                     'desks' => \Illuminate\Support\Facades\Schema::hasTable('office_channel_staff') ? DB::table('office_channel_staff')->where('user_id', $u->id)->count() : 0,
                 ];
@@ -215,6 +216,19 @@ class OfficeAdminController extends Controller
     }
 
     /* W249 MIXXTUNE_OFFICE_STAFF_REMOVE: Active / Inactive. Inactive = signed out on the next click, no login, nothing is lost. */
+    /* W279 MIXXTUNE_PAYOUT_DESK: put a staff member on / take them off the payout desk */
+    public function setPayoutDesk(Request $request, int $user, PermissionService $permissions): RedirectResponse
+    {
+        $this->boss($request, $permissions);
+        $u = User::query()->where('role', 'staff')->whereNull('office_removed_at')->findOrFail($user);
+        $data = $request->validate(['on' => ['required', 'boolean']]);
+        $on = (bool) $data['on'];
+        \App\Services\V2\PayoutDesk::set($u, $on, $request->user()->id);
+        FinanceAudit::log('office.payout_desk_'.($on ? 'on' : 'off'), 'Office staff "'.$u->name.'" ('.$u->email.') '.($on ? 'put on' : 'taken off').' the payout desk.', ['user_id' => $u->id]);
+
+        return back()->with('success', $on ? $u->name.' is on the payout desk: sees approved payouts with the bank details and can mark them paid with the bank reference.' : $u->name.' is off the payout desk.');
+    }
+
     public function setStaffActive(Request $request, int $user, PermissionService $permissions): RedirectResponse
     {
         $this->boss($request, $permissions);

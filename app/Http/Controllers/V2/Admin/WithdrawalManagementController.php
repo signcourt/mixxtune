@@ -131,6 +131,8 @@ class WithdrawalManagementController extends Controller
             $w->setAttribute('kyc_status', $profile?->kyc_status ?: ($profile ? 'pending' : 'missing'));
             $w->setAttribute('holder', $profile?->account_holder_name);
             $w->setAttribute('ifsc', $profile?->ifsc_code);
+            /* W279: whoever sends the money needs the whole number - only while the request waits to be paid */
+            $w->setAttribute('account_number', in_array($w->status, ['approved', 'processing'], true) ? (string) ($profile?->bank_account_number ?? '') : null);
             $w->setAttribute('bank_name', $profile?->bank_name);
             $w->setAttribute('approved_by_name', $w->approved_by ? ($people[$w->approved_by] ?? null) : null);
             $w->setAttribute('dates', [
@@ -156,6 +158,7 @@ class WithdrawalManagementController extends Controller
 
         return Inertia::render('V2/Admin/Withdrawals/Index', [
             'role' => $role,
+            'canDecide' => $role === 'super_admin', /* W279 */
             'filters' => ['status' => $status, 'month' => $month, 'search' => $search],
             'counts' => $counts,
             'totals' => $totals,
@@ -597,6 +600,8 @@ class WithdrawalManagementController extends Controller
             $request,
             $permissions
         );
+        /* W279 MIXXTUNE_PAYOUT_DESK (Super Admin decides): a Manager only enters the bank reference */
+        abort_unless($permissions->role($request->user()) === 'super_admin', 403, 'Only a Super Admin can delete a withdrawal request.');
 
         abort_unless(
             $financialAccess
@@ -651,6 +656,8 @@ class WithdrawalManagementController extends Controller
             $request,
             $permissions
         );
+        /* W279 MIXXTUNE_PAYOUT_DESK (Super Admin decides): a Manager only enters the bank reference */
+        abort_unless($permissions->role($request->user()) === 'super_admin', 403, 'Only a Super Admin can approve a withdrawal.');
 
         abort_unless(
             $financialAccess
@@ -695,6 +702,7 @@ class WithdrawalManagementController extends Controller
 
         $this->tellOwner($withdrawal, 'withdrawal.approved', 'Withdrawal approved',
             'Your withdrawal '.($withdrawal->withdrawal_number ?: '').' of '.self::inr($withdrawal->amount).' is approved. The money will be sent to your bank account soon.');
+        \App\Services\V2\PayoutDesk::announceApproved($withdrawal); /* W279: the payout desk is told */
 
         return back()->with(
             'success',
@@ -713,6 +721,8 @@ class WithdrawalManagementController extends Controller
             $request,
             $permissions
         );
+        /* W279 MIXXTUNE_PAYOUT_DESK (Super Admin decides): a Manager only enters the bank reference */
+        abort_unless($permissions->role($request->user()) === 'super_admin', 403, 'Only a Super Admin can reject a withdrawal.');
 
         abort_unless(
             $financialAccess
@@ -841,6 +851,7 @@ class WithdrawalManagementController extends Controller
 
         $this->tellOwner($withdrawal, 'withdrawal.paid', 'Payout sent',
             'Your withdrawal '.($withdrawal->withdrawal_number ?: '').' of '.self::inr($withdrawal->amount).' has been sent to your bank account. Bank reference (UTR): '.$validated['payment_reference'].'.');
+        \App\Services\V2\PayoutDesk::mailOwnerPaid($withdrawal, $validated['payment_reference']); /* W279: the details by e-mail too */
 
         return back()->with(
             'success',

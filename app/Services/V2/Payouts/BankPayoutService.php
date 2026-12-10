@@ -466,6 +466,7 @@ class BankPayoutService
             if ($owner) {
                 try {
                     app(PanelNotificationService::class)->send($owner, 'withdrawal.paid', 'Payout sent', 'Your withdrawal '.$w->withdrawal_number.' of ₹'.number_format((float) $w->amount, 2).' has been sent to your bank account. Bank reference (UTR): '.$ref.'.', '/withdrawals');
+                    \App\Services\V2\PayoutDesk::mailOwnerPaid($w, (string) $ref); /* W279: the details by e-mail too (never throws) */
                 } catch (Throwable $e) {
                     report($e);
                 }
