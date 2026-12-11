@@ -265,6 +265,8 @@ function HistorySection({ transactions, money, staff, historyWallet, historyOwne
                                     <div className={`whitespace-nowrap text-sm font-bold ${credit ? "text-emerald-700" : "text-rose-600"}`}>{t.receivable ? "" : credit ? "+" : "−"}{money(t._amount ?? t.amount)}</div>
                                     {/* W282 MIXXTUNE_ADVANCE_RECEIVABLE */}
                                     {t.receivable && <div className="whitespace-nowrap text-[11px] font-medium text-rose-600">to recover</div>}
+                                    {/* W283 MIXXTUNE_ADVANCE_COLOURS (invoice) */}
+                                    {t.invoice && <a href={t.invoice.url} className="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"><ReceiptText className="h-3 w-3" /> Invoice {t.invoice.number}</a>}
                                     {(t._balance ?? t.balance_after) !== null && (t._balance ?? t.balance_after) !== undefined && <div className="whitespace-nowrap text-[11px] text-slate-500">balance {money(t._balance ?? t.balance_after)}</div>}
                                 </div>
                             </li>

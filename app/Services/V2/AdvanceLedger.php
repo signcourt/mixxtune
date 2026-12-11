@@ -100,6 +100,7 @@ class AdvanceLedger
                 'plan_title' => (string) $e->plan_title,
                 'plan_status' => (string) $e->plan_status,
                 'what' => self::whatName($e->category),
+                'cash' => (string) $e->category === 'advance',
                 'title' => (string) $e->title,
                 'details' => $details !== '' ? $details : null,
                 'reference' => $e->reference_number ?: null,
@@ -133,16 +134,20 @@ class AdvanceLedger
                 'id' => 'adv-given-'.$g['id'],
                 'date' => $g['at']->copy()->timezone('Asia/Kolkata')->format('d M Y').($g['at']->copy()->timezone('Asia/Kolkata')->format('H:i') === '12:00' ? '' : ', '.$g['at']->copy()->timezone('Asia/Kolkata')->format('h:i A')),
                 /* W282 MIXXTUNE_ADVANCE_RECEIVABLE: money the owner has to give back - red, never a green "+" */
-                'type' => ($g['what'] === 'Advance' ? 'Advance given' : $g['what']).' – to be recovered',
-                'direction' => 'debit',
-                'receivable' => true,
+                /* W283 MIXXTUNE_ADVANCE_COLOURS: money paid to the owner as an advance = green "+ Advance";
+                   a promotion / cost run for the owner = red, to be recovered */
+                'type' => $g['cash'] ? 'Advance' : $g['what'].' – to be recovered',
+                'direction' => $g['cash'] ? 'credit' : 'debit',
+                'receivable' => ! $g['cash'],
                 'amount' => $g['amount'],
                 'balance_after' => null,
                 'description' => $g['plan_title'].' ('.$g['plan_number'].')'.($g['reference'] ? ' · ref '.$g['reference'] : ''),
                 'month' => null,
                 'owner' => null,
                 'wallet_id' => null,
-                'outside_wallet' => 'To be recovered from your royalties – your wallet balance is not reduced by this line',
+                'outside_wallet' => $g['cash']
+                    ? 'Advance paid to you – recovered from your royalties. Not part of the wallet balance.'
+                    : 'To be recovered from your royalties – your wallet balance is not reduced by this line',
                 'notes' => $notes,
                 '_at' => $g['at']->getTimestamp(),
             ]);
@@ -189,5 +194,42 @@ class AdvanceLedger
         }
 
         return $out;
+    }
+
+    /**
+     * W283: each recovery line gets the invoice that was made for it (number + download address), when there is one.
+     * Wallet rows are matched through recoupment_recoveries.wallet_transaction_id, report recoveries by their own id.
+     */
+    public static function withInvoices(Collection $rows, int $userId): Collection
+    {
+        try {
+            $byRecovery = [];
+            foreach (DB::table('invoices')->where('user_id', $userId)->where('invoice_type', 'advance_recovery')->orderBy('id')->get(['id', 'invoice_number', 'notes']) as $inv) {
+                if (preg_match('/\\[recovery:(\\d+)\\]/', (string) $inv->notes, $m)) {
+                    $byRecovery[(int) $m[1]] = ['number' => (string) $inv->invoice_number, 'url' => '/invoices/'.$inv->id.'/download'];
+                }
+            }
+            if ($byRecovery === []) {
+                return $rows;
+            }
+            $txIds = $rows->pluck('id')->filter(fn ($id) => is_numeric($id))->values();
+            $byTx = $txIds->isEmpty() ? collect() : DB::table('recoupment_recoveries')->whereIn('wallet_transaction_id', $txIds)->pluck('id', 'wallet_transaction_id');
+
+            return $rows->map(function ($row) use ($byRecovery, $byTx) {
+                $rid = null;
+                if (is_string($row['id']) && str_starts_with($row['id'], 'adv-rec-')) {
+                    $rid = (int) substr($row['id'], 8);
+                } elseif (is_numeric($row['id']) && isset($byTx[$row['id']])) {
+                    $rid = (int) $byTx[$row['id']];
+                }
+                if ($rid && isset($byRecovery[$rid])) {
+                    $row['invoice'] = $byRecovery[$rid];
+                }
+
+                return $row;
+            });
+        } catch (\Throwable $e) {
+            return $rows; // the history must never break over an invoice link
+        }
     }
 }

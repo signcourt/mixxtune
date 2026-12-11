@@ -545,6 +545,9 @@ class WalletController extends Controller
 
             return $row;
         })->values();
+        if ($advanceOwner) {
+            $merged = \App\Services\V2\AdvanceLedger::withInvoices($merged, $advanceOwner)->values(); /* W283 */
+        }
 
         return $page->setCollection($merged);
     }
