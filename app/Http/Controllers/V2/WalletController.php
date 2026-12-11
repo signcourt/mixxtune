@@ -176,7 +176,8 @@ class WalletController extends Controller
                 \App\Models\Finance\WalletTransaction::query()
                     ->whereIn('wallet_id', $onlyWallet ? [$onlyWallet] : $walletIds),
                 true,
-                $role
+                $role,
+                $onlyWallet ? (int) WalletAccount::query()->whereKey($onlyWallet)->value('user_id') : null /* W281 */
             );
 
             /*
@@ -332,7 +333,7 @@ class WalletController extends Controller
                     $wallet,
 
                 'transactions' =>
-                    $this->history($wallet->transactions()->getQuery(), false, $role),
+                    $this->history($wallet->transactions()->getQuery(), false, $role, (int) $financialOwner->id), /* W281 */
 
                 /* MIXXTUNE_WALLET_V2: money in withdrawal requests (was "on hold" 0) */
                 'inWithdrawal' => round((float) \Illuminate\Support\Facades\DB::table('withdrawals')
@@ -362,6 +363,11 @@ class WalletController extends Controller
                                 'recovered' => round((float) $p->total_recovered_amount, 2),
                                 'outstanding' => round((float) $p->outstanding_amount, 2),
                                 'recovery' => round($recovery, 2),
+                                /* W281: what the advance is for, each amount given, the note shown to the owner */
+                                'what' => (\App\Services\V2\AdvanceLedger::plans([$p->id])[$p->id] ?? [])['what'] ?? null,
+                                'note' => (\App\Services\V2\AdvanceLedger::plans([$p->id])[$p->id] ?? [])['note'] ?? null,
+                                'given' => \App\Services\V2\AdvanceLedger::given((int) $p->user_id, true)->where('plan_id', (int) $p->id)
+                                    ->map(fn ($g) => ['id' => $g['id'], 'what' => $g['what'], 'title' => $g['title'], 'details' => $g['details'], 'amount' => $g['amount'], 'paid_on' => $g['paid_on'], 'reference' => $g['reference']])->values(),
                             ];
                         })
                         ->values(),
@@ -425,7 +431,9 @@ class WalletController extends Controller
         return $out;
     }
 
-    private function history($query, bool $staff, ?string $role = null)
+    /* W281 MIXXTUNE_ADVANCE_LEDGER (history): with $advanceOwner the advances given (+) and the repayments
+       taken from a report (-) of that owner are listed between the wallet rows. They are only shown. */
+    private function history($query, bool $staff, ?string $role = null, ?int $advanceOwner = null)
     {
         $labels = [
             'royalty_credit' => 'Royalty (pending)',
@@ -468,18 +476,23 @@ class WalletController extends Controller
             $query = $query->where('transaction_type', '!=', 'advance_charge_commission');
         }
 
+        $w281Query = clone $query;
         $page = $query
             ->orderByDesc('id')
             ->paginate(30, ['*'], 'tx_page')
             ->withQueryString();
+        $w281Plans = \App\Services\V2\AdvanceLedger::plans(
+            $page->getCollection()->filter(fn ($t) => in_array((string) $t->transaction_type, ['recoupment_recovery', 'recoupment'], true))->pluck('reference_id')
+        );
 
         $names = $staff
             ? \Illuminate\Support\Facades\DB::table('users')->whereIn('id', $page->getCollection()->pluck('user_id')->filter())->pluck('name', 'id')
             : collect();
 
-        return $page->through(function ($t) use ($labels, $names, $staff, $hideCharge, $chargeByPlan) {
+        $page = $page->through(function ($t) use ($labels, $names, $staff, $hideCharge, $chargeByPlan, $w281Plans) {
             $type = (string) ($t->transaction_type ?? '');
             $when = $t->posted_at ?? $t->created_at;
+            $w281Plan = in_array($type, ['recoupment_recovery', 'recoupment'], true) ? ($w281Plans[$t->reference_id] ?? null) : null;
             $amount = round((float) $t->amount, 2);
 
             // Fold the matching advance charge into this recovery row (display only).
@@ -493,7 +506,9 @@ class WalletController extends Controller
             return [
                 'id' => $t->id,
                 'date' => $when ? \Illuminate\Support\Carbon::parse($when)->timezone('Asia/Kolkata')->format('d M Y, h:i A') : '—',
-                'type' => $labels[$type] ?? ucfirst(str_replace('_', ' ', $type ?: 'entry')),
+                'type' => $w281Plan && $w281Plan['what'] ? 'Advance recovery for '.$w281Plan['what'] : ($labels[$type] ?? ucfirst(str_replace('_', ' ', $type ?: 'entry'))),
+                'notes' => $w281Plan ? array_values(array_filter([$w281Plan['title'], $w281Plan['note']])) : [],
+                '_at' => $when ? \Illuminate\Support\Carbon::parse($when)->getTimestamp() : 0,
                 'direction' => $t->direction,
                 'amount' => $amount,
                 'balance_after' => $t->balance_after !== null ? round((float) $t->balance_after, 2) : null,
@@ -503,6 +518,35 @@ class WalletController extends Controller
                 'wallet_id' => $t->wallet_id,
             ];
         });
+        /* W281 MIXXTUNE_ADVANCE_LEDGER (lines between the wallet rows): the wallet rows keep their order;
+           an advance line is placed before the first wallet row that is older than it. */
+        $rows = $page->getCollection()->values();
+        $extra = collect();
+        if ($advanceOwner && $page->currentPage() <= max(1, $page->lastPage())) {
+            $oldest = $rows->isEmpty() ? null : (int) $rows->min('_at');
+            $after = $page->hasMorePages() && $oldest ? \Illuminate\Support\Carbon::createFromTimestamp($oldest) : null;
+            $upTo = null;
+            if ($page->currentPage() > 1) {
+                $prev = $w281Query->orderByDesc('id')->skip(($page->currentPage() - 1) * $page->perPage() - 1)->first();
+                $prevAt = $prev ? ($prev->posted_at ?? $prev->created_at) : null;
+                $upTo = $prevAt ? \Illuminate\Support\Carbon::parse($prevAt) : null;
+            }
+            $extra = \App\Services\V2\AdvanceLedger::lines($advanceOwner, $after, $upTo, $hideCharge)->sortByDesc('_at')->values();
+        }
+        $merged = collect();
+        foreach ($rows as $row) {
+            while ($extra->isNotEmpty() && $extra->first()['_at'] > $row['_at']) {
+                $merged->push($extra->shift());
+            }
+            $merged->push($row);
+        }
+        $merged = $merged->concat($extra)->map(function ($row) {
+            unset($row['_at']);
+
+            return $row;
+        })->values();
+
+        return $page->setCollection($merged);
     }
 
     /* MIXXTUNE_WALLET_V2: owner balances as CSV (same scope as the page) */

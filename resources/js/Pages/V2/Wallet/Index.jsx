@@ -208,7 +208,7 @@ function HistorySection({ transactions, money, staff, historyWallet, historyOwne
             return !was;
         });
     };
-    const rawTotal = transactions.total ?? rows.length;
+    const rawTotal = Math.max(transactions.total ?? 0, rows.length);
     const total = (foldedCollapsed > 0 && rawTotal === rows.length)
         ? foldedRows.length
         : rawTotal;
@@ -256,6 +256,9 @@ function HistorySection({ transactions, money, staff, historyWallet, historyOwne
                                     </div>
                                     {staff && t.owner && <div className="text-xs font-medium text-slate-700">{t.owner}</div>}
                                     {t.description && <div className="break-words text-xs text-slate-500">{t.description}</div>}
+                                    {/* W281 MIXXTUNE_ADVANCE_LEDGER (row): what the advance was for + the note shown to the owner */}
+                                    {(t.notes ?? []).map((n, i) => <div key={i} className="whitespace-pre-line break-words text-xs text-slate-700">{n}</div>)}
+                                    {t.outside_wallet && <div className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">{t.outside_wallet}</div>}
                                     <div className="text-[11px] text-slate-400">{t.date}</div>
                                 </div>
                                 <div className="shrink-0 text-right">
@@ -381,6 +384,22 @@ function AdvanceCard({ advances }) {
                                 <span>Repaid {inr(a.recovered)} of {inr(a.total)} ({pct}%)</span>
                                 <span>{a.recovery}% of revenue used for repayment</span>
                             </div>
+                            {/* W281 MIXXTUNE_ADVANCE_LEDGER (card): each amount given and what it was for */}
+                            {(a.given ?? []).length > 0 && (
+                                <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
+                                    {a.given.map((g) => (
+                                        <li key={g.id} className="flex items-start justify-between gap-3 py-2">
+                                            <div className="min-w-0">
+                                                <div className="text-sm font-medium text-slate-900">{g.what}{g.title && g.title !== g.what && g.title !== "Initial Advance" ? ` – ${g.title}` : ""}</div>
+                                                {g.details && <div className="whitespace-pre-line break-words text-xs text-slate-600">{g.details}</div>}
+                                                <div className="text-[11px] text-slate-400">{g.paid_on}{g.reference ? ` · ref ${g.reference}` : ""}</div>
+                                            </div>
+                                            <div className="shrink-0 whitespace-nowrap text-sm font-semibold text-slate-900">{inr(g.amount)}</div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {a.note && <div className="mt-2 whitespace-pre-line break-words rounded-lg bg-amber-50 px-3 py-2 text-xs text-slate-700">{a.note}</div>}
                         </div>
                     );
                 })}

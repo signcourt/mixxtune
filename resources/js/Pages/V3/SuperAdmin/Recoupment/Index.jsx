@@ -368,6 +368,7 @@ function NewPlanModal({ onClose }) {
         maximum_recovery_percentage: "",
         starts_on: today(),
         notes: "",
+        note_for_owner: true,
         notify_owner: true,
     });
     const [q, setQ] = useState("");
@@ -503,10 +504,14 @@ function NewPlanModal({ onClose }) {
                             <input type="date" required value={data.starts_on} onChange={(e) => setData("starts_on", e.target.value)} className={input} />
                         </Field>
 
-                        <Field label="Internal note (team only)">
+                        {/* W281 MIXXTUNE_ADVANCE_LEDGER (new plan note) */}
+                        <Field label="Note – what this advance is for (which promotion, label, content)" hint={data.note_for_owner ? "The owner reads this under the advance in their Wallet history." : "Team only – the owner does not see it."}>
                             <textarea rows={2} value={data.notes} onChange={(e) => setData("notes", e.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                         </Field>
 
+                        <label className="flex items-center gap-2 text-sm text-slate-700">
+                            <input type="checkbox" checked={data.note_for_owner} onChange={(e) => setData("note_for_owner", e.target.checked)} /> Show this note to the owner (in their Wallet history)
+                        </label>
                         <label className="flex items-center gap-2 text-sm text-slate-700">
                             <input type="checkbox" checked={data.notify_owner} onChange={(e) => setData("notify_owner", e.target.checked)} /> Tell the owner (panel notice + shown on their Wallet page)
                         </label>
@@ -661,7 +666,7 @@ function AddCost({ plan, onDone, onCancel }) {
                     <input value={data.reference_number} onChange={(e) => setData("reference_number", e.target.value)} className={input} />
                 </Field>
             </div>
-            <Field label="Details (optional)">
+            <Field label="Details (optional – the owner sees them)">
                 <textarea rows={2} value={data.description} onChange={(e) => setData("description", e.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
             </Field>
             <label className="flex items-start gap-2 text-sm text-slate-700">
@@ -804,6 +809,7 @@ function Settings({ plan, onChanged }) {
     const edit = useForm({
         title: plan.title ?? "",
         notes: plan.notes ?? "",
+        note_for_owner: !!plan.note_for_owner,
         base_percentage: Number(plan.base_percentage ?? 0),
         recovery_uplift_percentage: Number(plan.recovery_uplift_percentage ?? 0),
         advance_charge_percentage: plan.advance_charge_percentage === null || plan.advance_charge_percentage === undefined ? "" : Number(plan.advance_charge_percentage),
@@ -833,9 +839,13 @@ function Settings({ plan, onChanged }) {
                 <fieldset disabled={locked} className="space-y-3">
                     <RateFields data={edit.data} setData={edit.setData} />
                 </fieldset>
-                <Field label="Internal note (team only)">
+                {/* W281 MIXXTUNE_ADVANCE_LEDGER (edit note) */}
+                <Field label="Note – what this advance is for" hint={edit.data.note_for_owner ? "The owner reads this in their Wallet history." : "Team only – tick the box below to show it to the owner."}>
                     <textarea disabled={locked} rows={2} value={edit.data.notes} onChange={(e) => edit.setData("notes", e.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                 </Field>
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" disabled={locked} checked={edit.data.note_for_owner} onChange={(e) => edit.setData("note_for_owner", e.target.checked)} /> Show this note to the owner (in their Wallet history)
+                </label>
                 {!locked && (
                     <div className="flex items-center justify-between gap-2">
                         <label className="flex items-center gap-2 text-sm text-slate-700">

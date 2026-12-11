@@ -266,6 +266,11 @@ class RecoupmentController extends Controller
         }
 
         $plan = $this->management->createPlan($user, $data, Auth::user());
+        /* W281 MIXXTUNE_ADVANCE_LEDGER (new plan): the note is shown to the owner unless the box is unticked */
+        if (\App\Services\V2\AdvanceLedger::ready()) {
+            DB::table('recoupment_plans')->where('id', $plan->id)->update(['note_for_owner' => $request->boolean('note_for_owner', true)]);
+            DB::table('recoupment_expenses')->where('recoupment_plan_id', $plan->id)->update(['details_for_owner' => true]);
+        }
 
         FinanceAudit::log(
             'finance.recoupment_plan_created',
@@ -347,6 +352,10 @@ class RecoupmentController extends Controller
         }
 
         $expense = $this->management->addExpense($plan, $data, Auth::user());
+        /* W281 MIXXTUNE_ADVANCE_LEDGER (new cost): details typed from now on are shown to the owner */
+        if (\App\Services\V2\AdvanceLedger::ready()) {
+            DB::table('recoupment_expenses')->where('id', $expense->id)->update(['details_for_owner' => true]);
+        }
 
         FinanceAudit::log(
             'finance.recoupment_expense_added',
@@ -470,6 +479,10 @@ class RecoupmentController extends Controller
 
         $before = FinanceAudit::pick($plan, ['id', 'title', 'base_percentage', 'recovery_uplift_percentage', 'maximum_recovery_percentage']);
 
+        /* W281 MIXXTUNE_ADVANCE_LEDGER (edit): show / hide the note for the owner */
+        if (\App\Services\V2\AdvanceLedger::ready() && $request->has('note_for_owner')) {
+            DB::table('recoupment_plans')->where('id', $plan->id)->update(['note_for_owner' => $request->boolean('note_for_owner')]);
+        }
         $plan->update([
             'title' => $data['title'],
             'notes' => $data['notes'] ?? null,
