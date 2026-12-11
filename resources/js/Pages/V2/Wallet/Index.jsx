@@ -262,7 +262,9 @@ function HistorySection({ transactions, money, staff, historyWallet, historyOwne
                                     <div className="text-[11px] text-slate-400">{t.date}</div>
                                 </div>
                                 <div className="shrink-0 text-right">
-                                    <div className={`whitespace-nowrap text-sm font-bold ${credit ? "text-emerald-700" : "text-rose-600"}`}>{credit ? "+" : "−"}{money(t._amount ?? t.amount)}</div>
+                                    <div className={`whitespace-nowrap text-sm font-bold ${credit ? "text-emerald-700" : "text-rose-600"}`}>{t.receivable ? "" : credit ? "+" : "−"}{money(t._amount ?? t.amount)}</div>
+                                    {/* W282 MIXXTUNE_ADVANCE_RECEIVABLE */}
+                                    {t.receivable && <div className="whitespace-nowrap text-[11px] font-medium text-rose-600">to recover</div>}
                                     {(t._balance ?? t.balance_after) !== null && (t._balance ?? t.balance_after) !== undefined && <div className="whitespace-nowrap text-[11px] text-slate-500">balance {money(t._balance ?? t.balance_after)}</div>}
                                 </div>
                             </li>

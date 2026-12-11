@@ -132,15 +132,17 @@ class AdvanceLedger
             $out->push([
                 'id' => 'adv-given-'.$g['id'],
                 'date' => $g['at']->copy()->timezone('Asia/Kolkata')->format('d M Y').($g['at']->copy()->timezone('Asia/Kolkata')->format('H:i') === '12:00' ? '' : ', '.$g['at']->copy()->timezone('Asia/Kolkata')->format('h:i A')),
-                'type' => 'Advance given – '.$g['what'],
-                'direction' => 'credit',
+                /* W282 MIXXTUNE_ADVANCE_RECEIVABLE: money the owner has to give back - red, never a green "+" */
+                'type' => ($g['what'] === 'Advance' ? 'Advance given' : $g['what']).' – to be recovered',
+                'direction' => 'debit',
+                'receivable' => true,
                 'amount' => $g['amount'],
                 'balance_after' => null,
                 'description' => $g['plan_title'].' ('.$g['plan_number'].')'.($g['reference'] ? ' · ref '.$g['reference'] : ''),
                 'month' => null,
                 'owner' => null,
                 'wallet_id' => null,
-                'outside_wallet' => 'To be repaid from royalties – not added to the wallet balance',
+                'outside_wallet' => 'To be recovered from your royalties – your wallet balance is not reduced by this line',
                 'notes' => $notes,
                 '_at' => $g['at']->getTimestamp(),
             ]);
