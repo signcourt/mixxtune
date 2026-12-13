@@ -2113,6 +2113,21 @@ Route::middleware(['auth', 'verified', 'throttle:30,1'])
     ->whereNumber('expense')
     ->name('v2.wallet.advance-voucher');
 
+/* W288 MIXXTUNE_ADJUSTMENT_AMEND: correct a wrongly typed manual adjustment (super admin, e-mailed code) */
+Route::middleware(['auth', 'verified', 'role:super_admin', 'throttle:60,1'])
+    ->get('/super-admin/finance/adjustments/{adjustment}/amend-preview', [\App\Http\Controllers\V3\SuperAdmin\AdjustmentAmendController::class, 'preview'])
+    ->whereNumber('adjustment')
+    ->name('single.super-admin.finance.adjustments.amend-preview');
+Route::middleware(['auth', 'verified', 'role:super_admin', 'throttle:20,1'])
+    ->post('/super-admin/finance/adjustments/{adjustment}/amend', [\App\Http\Controllers\V3\SuperAdmin\AdjustmentAmendController::class, 'amend'])
+    ->whereNumber('adjustment')
+    ->name('single.super-admin.finance.adjustments.amend');
+/* W288: Users list -> "Revenue" opens that user's wallet, history and adjustments */
+Route::middleware(['auth', 'verified'])
+    ->get('/admin/users/{user}/revenue', [\App\Http\Controllers\V3\SuperAdmin\AdjustmentAmendController::class, 'revenue'])
+    ->whereNumber('user')
+    ->name('v2.admin.users.revenue');
+
 Route::middleware(['auth', 'verified'])
     ->get(
         '/admin/wallet',

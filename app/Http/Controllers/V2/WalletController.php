@@ -548,6 +548,10 @@ class WalletController extends Controller
         if ($advanceOwner) {
             $merged = \App\Services\V2\AdvanceLedger::withInvoices($merged, $advanceOwner)->values(); /* W283 */
         }
+        if ($staff && $advanceOwner && $role === 'super_admin') {
+            /* W288: one wallet opened by a super admin - manual adjustments can be corrected from here */
+            $merged = \App\Services\V2\AdjustmentAmender::withEditInfo($merged)->values();
+        }
 
         return $page->setCollection($merged);
     }

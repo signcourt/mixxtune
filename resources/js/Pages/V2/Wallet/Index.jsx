@@ -140,6 +140,75 @@ function Pager({ page, name }) {
     );
 }
 
+/* W288 MIXXTUNE_ADJUSTMENT_AMEND (form): correct a wrongly typed manual adjustment. The server works out what changes
+   and shows it before anything is saved; saving asks for the e-mailed code. */
+function EditAdjustment({ t, money }) {
+    const [open, setOpen] = useState(false);
+    const [amount, setAmount] = useState(String(t.edit.amount));
+    const [reason, setReason] = useState(t.edit.reason);
+    const [plan, setPlan] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    useEffect(() => {
+        if (!open) return undefined;
+        let live = true;
+        const h = setTimeout(async () => {
+            try {
+                const q = new URLSearchParams({ amount, reason });
+                const r = await fetch(`/super-admin/finance/adjustments/${t.edit.id}/amend-preview?${q}`, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+                const body = r.ok ? await r.json() : null;
+                if (live) setPlan(body);
+            } catch {
+                if (live) setPlan(null);
+            }
+        }, 350);
+        return () => { live = false; clearTimeout(h); };
+    }, [open, amount, reason]);
+    const save = () => {
+        setBusy(true);
+        setError("");
+        router.post(`/super-admin/finance/adjustments/${t.edit.id}/amend`, { amount, reason }, {
+            preserveScroll: true,
+            onSuccess: () => setOpen(false),
+            onError: (errs) => {
+                if (errs?.action_otp) return; /* the e-mailed code box handles it; press Save again after the code */
+                setError(String(Object.values(errs ?? {})[0] ?? "Could not be saved."));
+            },
+            onFinish: () => setBusy(false),
+        });
+    };
+    if (!open) {
+        return <button type="button" onClick={() => setOpen(true)} className="mt-1 rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">Edit entry</button>;
+    }
+    return (
+        <div className="mt-2 max-w-xl rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+            <div className="text-xs font-semibold text-slate-900">Correct {t.edit.number || "this adjustment"}</div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-[140px_1fr]">
+                <label className="text-[11px] font-medium text-slate-600">Amount (₹)
+                    <input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm text-slate-900" />
+                </label>
+                <label className="text-[11px] font-medium text-slate-600">Reason (the owner sees it)
+                    <input type="text" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm text-slate-900" />
+                </label>
+            </div>
+            {plan && plan.errors?.length > 0 && <div className="mt-2 rounded bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700">{plan.errors.join(" ")}</div>}
+            {plan && plan.ok && plan.changed && (
+                <div className="mt-2 text-[11px] text-slate-700">
+                    {plan.difference !== 0
+                        ? <>Entry {money(plan.old_amount)} → <strong>{money(plan.new_amount)}</strong>. Wallet balance {money(plan.wallet_balance_now)} → <strong>{money(plan.wallet_balance_after)}</strong>; the balance shown on {plan.later_entries} later {plan.later_entries === 1 ? "entry" : "entries"} moves with it.</>
+                        : <>Only the text changes. No amount or balance changes.</>}
+                </div>
+            )}
+            {plan && plan.ok && !plan.changed && <div className="mt-2 text-[11px] text-slate-500">Nothing changed yet.</div>}
+            {error && <div className="mt-2 rounded bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700">{error}</div>}
+            <div className="mt-2 flex gap-2">
+                <button type="button" disabled={busy || !plan?.ok || !plan?.changed} onClick={save} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save correction"}</button>
+                <button type="button" onClick={() => { setOpen(false); setAmount(String(t.edit.amount)); setReason(t.edit.reason); setError(""); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">Cancel</button>
+            </div>
+        </div>
+    );
+}
+
 function HistorySection({ transactions, money, staff, historyWallet, historyOwner, role }) {
     const rows = transactions.data ?? [];
 
@@ -259,7 +328,9 @@ function HistorySection({ transactions, money, staff, historyWallet, historyOwne
                                     {/* W281 MIXXTUNE_ADVANCE_LEDGER (row): what the advance was for + the note shown to the owner */}
                                     {(t.notes ?? []).map((n, i) => <div key={i} className="whitespace-pre-line break-words text-xs text-slate-700">{n}</div>)}
                                     {t.outside_wallet && <div className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">{t.outside_wallet}</div>}
-                                    <div className="text-[11px] text-slate-400">{t.date}</div>
+                                    <div className="text-[11px] text-slate-400">{t.date}{t.corrected > 0 ? ` · corrected ${t.corrected}×` : ""}</div>
+                                    {/* W288 MIXXTUNE_ADJUSTMENT_AMEND (row) */}
+                                    {t.edit && <EditAdjustment t={t} money={money} />}
                                 </div>
                                 <div className="shrink-0 text-right">
                                     <div className={`whitespace-nowrap text-sm font-bold ${credit ? "text-emerald-700" : "text-rose-600"}`}>{t.receivable ? "" : credit ? "+" : "−"}{money(t._amount ?? t.amount)}</div>

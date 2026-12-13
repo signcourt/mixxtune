@@ -2354,6 +2354,16 @@ export default function Index({
                                                         </Link>
                                                     )}
 
+                                                    {/* W288 MIXXTUNE_ADJUSTMENT_AMEND (users list): this user's wallet, history and adjustments */}
+                                                    {['label', 'artist'].includes(user.role) && (
+                                                        <a
+                                                            href={`/admin/users/${user.id}/revenue`}
+                                                            className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                                                        >
+                                                            Revenue
+                                                        </a>
+                                                    )}
+
                                                     {user.role !==
                                                         'super_admin' &&
                                                         user.account_status ===
