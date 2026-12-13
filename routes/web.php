@@ -2107,6 +2107,12 @@ Route::middleware(['auth', 'verified'])
     )
     ->name('v2.wallet.index');
 
+/* W287 MIXXTUNE_ADVANCE_VOUCHER: PDF voucher of one amount put on an advance plan (its owner, or the team) */
+Route::middleware(['auth', 'verified', 'throttle:30,1'])
+    ->get('/wallet/advance-voucher/{expense}', [\App\Http\Controllers\V2\AdvanceVoucherController::class, 'show'])
+    ->whereNumber('expense')
+    ->name('v2.wallet.advance-voucher');
+
 Route::middleware(['auth', 'verified'])
     ->get(
         '/admin/wallet',

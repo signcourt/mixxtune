@@ -51,6 +51,70 @@ class InvoiceNumber
         return $initials;
     }
 
+    /*
+     * W287 MIXXTUNE_OWNER_INVOICE_SERIES
+     * Every owner (the label / artist who raises the bill) has its own series per financial year:
+     *   <2-3 letters of the name><owner number>-<FY as 2627>-<001...>   e.g. MR185-2627-001
+     * The owner number keeps two labels with the same initials apart; the result stays within 16 characters.
+     * The prefix an owner already bills under is kept, even if the name changes later.
+     */
+    public static function fy(?\DateTimeInterface $date = null): string
+    {
+        $d = $date ? \Illuminate\Support\Carbon::instance($date) : now();
+        $start = $d->month >= 4 ? $d->year : $d->year - 1;
+
+        return sprintf('%02d%02d', $start % 100, ($start + 1) % 100);
+    }
+
+    public static function isOwnerNumber(string $number, int $userId): bool
+    {
+        return (bool) preg_match('/^[A-Z0-9]{2,3}'.$userId.'-\d{4}-\d{3,}$/', $number);
+    }
+
+    public static function ownerPrefix(int $userId, ?string $nameHint = null): string
+    {
+        foreach (DB::table('invoices')->where('user_id', $userId)->orderByDesc('id')->limit(200)->pluck('invoice_number') as $n) {
+            if (preg_match('/^([A-Z0-9]{2,3}'.$userId.')-\d{4}-\d{3,}$/', (string) $n, $m)) {
+                return $m[1];
+            }
+        }
+        $name = trim((string) $nameHint) !== '' ? $nameHint : null;
+        try {
+            // the label's own name first (the bill is the label's), then the bank account holder, then the login name
+            $name = $name ?: DB::table('labels')->where('user_id', $userId)->orderBy('id')->value('name')
+                ?: (DB::table('payout_profiles')->where('user_id', $userId)->value('account_holder_name')
+                ?: DB::table('users')->where('id', $userId)->value('name'));
+        } catch (\Throwable $e) {
+            $name = $name ?: DB::table('users')->where('id', $userId)->value('name');
+        }
+
+        return substr(self::labelPrefix($name, 'MT'), 0, 3).$userId;
+    }
+
+    public static function highestFor(int $userId, string $fy): int
+    {
+        $max = 0;
+        foreach (DB::table('invoices')->where('user_id', $userId)->where('invoice_number', 'like', '%-'.$fy.'-%')->pluck('invoice_number') as $n) {
+            if (preg_match('/^[A-Z0-9]{2,3}'.$userId.'-'.$fy.'-(\d{3,})$/', (string) $n, $m)) {
+                $max = max($max, (int) $m[1]);
+            }
+        }
+
+        return $max;
+    }
+
+    public static function forOwner(int $userId, ?\DateTimeInterface $date = null, ?string $nameHint = null): string
+    {
+        $fy = self::fy($date);
+        $prefix = self::ownerPrefix($userId, $nameHint);
+        $n = self::highestFor($userId, $fy) + 1;
+        while (DB::table('invoices')->where('invoice_number', sprintf('%s-%s-%03d', $prefix, $fy, $n))->exists()) {
+            $n++;
+        }
+
+        return sprintf('%s-%s-%03d', $prefix, $fy, $n);
+    }
+
     public static function next(string $period, ?string $prefix = null): string
     {
         $prefix = $prefix ?: PlatformRules::invoicePrefix();

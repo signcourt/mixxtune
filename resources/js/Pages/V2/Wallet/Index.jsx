@@ -398,7 +398,11 @@ function AdvanceCard({ advances }) {
                                                 {g.details && <div className="whitespace-pre-line break-words text-xs text-slate-600">{g.details}</div>}
                                                 <div className="text-[11px] text-slate-400">{g.paid_on}{g.reference ? ` · ref ${g.reference}` : ""}</div>
                                             </div>
-                                            <div className="shrink-0 whitespace-nowrap text-sm font-semibold text-slate-900">{inr(g.amount)}</div>
+                                            <div className="shrink-0 text-right">
+                                                <div className="whitespace-nowrap text-sm font-semibold text-slate-900">{inr(g.amount)}</div>
+                                                {/* W287 MIXXTUNE_ADVANCE_VOUCHER */}
+                                                <a href={`/wallet/advance-voucher/${g.id}`} className="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"><ReceiptText className="h-3 w-3" /> Voucher</a>
+                                            </div>
                                         </li>
                                     ))}
                                 </ul>

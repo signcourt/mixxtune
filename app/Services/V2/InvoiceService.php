@@ -70,7 +70,7 @@ class InvoiceService
             $invoice = new Invoice();
             $invoice->forceFill(array_filter([
                 'public_id' => (string) Str::ulid(),
-                'invoice_number' => InvoiceNumber::next(now()->format('Y')),
+                'invoice_number' => InvoiceNumber::forOwner((int) $owner->id), /* W287 */
                 'user_id' => $owner->id,
                 'royalty_statement_id' => $locked->id,
                 'label_id' => $this->has('label_id') ? $this->labelIdFor($locked) : null,
@@ -170,7 +170,7 @@ class InvoiceService
             $invoice = new Invoice();
             $invoice->forceFill(array_filter([
                 'public_id' => (string) Str::ulid(),
-                'invoice_number' => InvoiceNumber::next(now()->format('Y')),
+                'invoice_number' => InvoiceNumber::forOwner((int) $owner->id), /* W287 */
                 'user_id' => $owner->id,
                 'label_id' => $this->has('label_id') ? ($plan->label_id ?: null) : null,
                 'invoice_type' => 'advance_recovery',

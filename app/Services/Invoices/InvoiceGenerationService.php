@@ -197,10 +197,8 @@ class InvoiceGenerationService
                 $withdrawal->label_name
                     ?? ($policy['payee']['account_holder_name'] ?? null)
             );
-            $invoiceNumber = \App\Services\V2\InvoiceNumber::next(
-                now()->format('Ym'),
-                $invoicePrefix
-            );
+            /* W287 MIXXTUNE_OWNER_INVOICE_SERIES: the owner's own series per financial year */
+            $invoiceNumber = \App\Services\V2\InvoiceNumber::forOwner((int) $payee->id, null, $withdrawal->label_name ?? null);
 
             $billingName =
                 $policy['payee'][

@@ -129,7 +129,7 @@ class W180InvoiceTest extends TestCase
         }
 
         // The number carries the label's prefix (W180), not the global one.
-        $this->assertStringStartsWith('SR-', (string) $invoice->invoice_number);
+        $this->assertStringStartsWith('SR'.$user->id.'-', (string) $invoice->invoice_number);
 
         $meta = json_decode((string) $invoice->metadata, true) ?: [];
         $this->assertArrayHasKey('payout_period', $meta);

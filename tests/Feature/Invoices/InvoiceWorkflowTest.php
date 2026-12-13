@@ -162,7 +162,7 @@ class InvoiceWorkflowTest extends TestCase
             );
 
         $this->assertMatchesRegularExpression(
-            '/^INV-\d{4}-\d{6}$/',
+            '/^[A-Z0-9]{2,3}\d+-\d{4}-\d{3}$/',
             $invoice->invoice_number
         );
     }

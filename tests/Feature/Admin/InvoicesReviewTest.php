@@ -132,7 +132,8 @@ class InvoicesReviewTest extends TestCase
         $s = $this->statement($label);
         $this->actingAs($super)->post('/admin/invoices/statements/'.$s->id.'/generate');
 
-        $this->assertSame("{$prefix}-{$year}-000042", Invoice::query()->where('royalty_statement_id', $s->id)->value('invoice_number'));
+        // W287: the owner's own series - an old company-wide number of the same owner does not shift it
+        $this->assertMatchesRegularExpression('/^[A-Z0-9]{2,3}'.$owner->id.'-\d{4}-001$/', (string) Invoice::query()->where('royalty_statement_id', $s->id)->value('invoice_number'));
     }
 
     public function test_statement_without_owner_or_not_approved_shows_a_message_not_an_error_page(): void
