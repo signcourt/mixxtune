@@ -71,6 +71,6 @@ class AdjustmentAmendController extends Controller
             return back()->with('error', ($user->name ?: 'This user').' has no wallet yet (no money has been posted to this account).');
         }
 
-        return redirect('/wallet?wallet='.$walletId.'#history');
+        return redirect('/wallet?wallet='.$walletId.'&focus=1#history');
     }
 }

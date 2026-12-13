@@ -21,6 +21,7 @@ export default function Index({
     historyWallet = null,
     historyOwner = null,
     sort = "available",
+    focus = null, /* W289 */
 }) {
     const staff = role === "admin" || role === "super_admin";
     const currency = wallet.currency ?? "INR";
@@ -45,6 +46,43 @@ export default function Index({
     // MIXXTUNE_KYC_BEFORE_WITHDRAWAL_V1: KYC page differs for artist vs label/owner.
     const kycUrl = role === "artist" ? "/artist/kyc" : "/kyc-profile";
     const today = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "long", year: "numeric" }).format(new Date());
+
+    /* W289 MIXXTUNE_REVENUE_FOCUS (page): opened from Users -> Revenue. Only this one owner: a short header and the history. */
+    if (staff && focus) {
+        return (
+            <PanelLayout role={role} title={`Revenue · ${focus.name}`} subtitle="This owner's wallet history, adjustments and invoices">
+                <Head title={`Revenue · ${focus.name}`} />
+                <div className="mx-auto w-full max-w-[1500px] space-y-5">
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                            <div className="min-w-0">
+                                <div className="truncate text-xl font-bold text-slate-950">{focus.name}</div>
+                                <div className="truncate text-sm text-slate-500">{[focus.client_id, focus.email].filter(Boolean).join(" · ")}</div>
+                            </div>
+                            <div className="flex flex-wrap items-end gap-6">
+                                <div>
+                                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Wallet balance</div>
+                                    <div className="text-2xl font-black text-slate-950">{money(focus.available)}</div>
+                                </div>
+                                {focus.advance_outstanding > 0 && (
+                                    <div>
+                                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Advance still to recover</div>
+                                        <div className="text-2xl font-black text-rose-600">{money(focus.advance_outstanding)}</div>
+                                    </div>
+                                )}
+                                <div className="flex flex-wrap gap-2">
+                                    {role === "super_admin" && <a href="/super-admin/finance/adjustments" className="inline-flex h-10 items-center rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">New adjustment</a>}
+                                    <a href="/admin/users" className="inline-flex h-10 items-center rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Back to Users</a>
+                                </div>
+                            </div>
+                        </div>
+                        {role === "super_admin" && <p className="mt-3 text-xs text-slate-500">A manual adjustment typed wrong can be corrected with “Edit entry” under it. Royalty, advance recovery and withdrawal entries come from reports, plans and payouts and are not edited here.</p>}
+                    </section>
+                    <HistorySection transactions={transactions} money={money} staff={staff} historyWallet={historyWallet} historyOwner={historyOwner} role={role} focus />
+                </div>
+            </PanelLayout>
+        );
+    }
 
     return (
         <PanelLayout role={role} title="Wallet" subtitle={staff ? "Every owner's balance and wallet history" : "Balance, payments and transaction history"}>
@@ -209,7 +247,7 @@ function EditAdjustment({ t, money }) {
     );
 }
 
-function HistorySection({ transactions, money, staff, historyWallet, historyOwner, role }) {
+function HistorySection({ transactions, money, staff, historyWallet, historyOwner, role, focus = false }) {
     const rows = transactions.data ?? [];
 
     /* W190: fold same-reference advance-recovery legs into ONE displayed row.
@@ -293,7 +331,7 @@ function HistorySection({ transactions, money, staff, historyWallet, historyOwne
                         <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{total} {total === 1 ? "entry" : "entries"}</span>
                         <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`} />
                     </button>
-                    {historyWallet && (
+                    {historyWallet && !focus && (
                         <button type="button" onClick={clear} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
                             <X className="h-3 w-3" /> show all
                         </button>

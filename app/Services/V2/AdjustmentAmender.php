@@ -196,6 +196,27 @@ class AdjustmentAmender
         });
     }
 
+    /** W289 MIXXTUNE_REVENUE_FOCUS: the header of the one-user money page opened from the Users list. Read only. */
+    public static function focusInfo(int $walletId): ?array
+    {
+        $w = DB::table('wallets')->where('id', $walletId)->first();
+        $u = $w ? DB::table('users')->where('id', $w->user_id)->first() : null;
+        if (! $w || ! $u) {
+            return null;
+        }
+        $plans = DB::table('recoupment_plans')->where('user_id', $u->id)->where('status', 'active')->where('outstanding_amount', '>', 0);
+
+        return [
+            'user_id' => (int) $u->id,
+            'name' => (string) $u->name,
+            'email' => (string) $u->email,
+            'client_id' => $u->client_id ?? null,
+            'available' => round((float) $w->available_balance, 2),
+            'advance_outstanding' => round((float) (clone $plans)->sum('outstanding_amount'), 2),
+            'advance_plans' => (int) (clone $plans)->count(),
+        ];
+    }
+
     /** For the history of one wallet: which rows a super admin may correct, and which were corrected before. */
     public static function withEditInfo(Collection $rows): Collection
     {

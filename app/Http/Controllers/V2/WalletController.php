@@ -275,6 +275,8 @@ class WalletController extends Controller
                         $ownerSearch,
 
                     'historyWallet' => $onlyWallet ?: null,
+                    /* W289: opened from Users -> Revenue: only this one owner is shown */
+                    'focus' => $onlyWallet && $request->boolean('focus') ? \App\Services\V2\AdjustmentAmender::focusInfo($onlyWallet) : null,
                     'historyOwner' => $onlyWallet ? WalletAccount::query()->leftJoin('users', 'users.id', '=', 'wallets.user_id')->where('wallets.id', $onlyWallet)->value('users.name') : null,
                     'sort' => $sort,
                 ]
