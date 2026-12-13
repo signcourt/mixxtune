@@ -136,8 +136,10 @@ class AdvanceLedger
                 /* W282 MIXXTUNE_ADVANCE_RECEIVABLE: money the owner has to give back - red, never a green "+" */
                 /* W283 MIXXTUNE_ADVANCE_COLOURS: money paid to the owner as an advance = green "+ Advance";
                    a promotion / cost run for the owner = red, to be recovered */
-                'type' => $g['cash'] ? 'Advance' : $g['what'].' – to be recovered',
-                'direction' => $g['cash'] ? 'credit' : 'debit',
+                /* W284 MIXXTUNE_ADVANCE_IS_MINUS: owner's rule of 14 Dec - an advance we paid is shown as a red minus,
+                   never as a green plus in the middle of the history */
+                'type' => $g['cash'] ? 'Advance paid to you' : $g['what'].' – to be recovered',
+                'direction' => 'debit',
                 'receivable' => ! $g['cash'],
                 'amount' => $g['amount'],
                 'balance_after' => null,
@@ -146,7 +148,7 @@ class AdvanceLedger
                 'owner' => null,
                 'wallet_id' => null,
                 'outside_wallet' => $g['cash']
-                    ? 'Advance paid to you – recovered from your royalties. Not part of the wallet balance.'
+                    ? 'Advance already paid to you. It is recovered from your royalties – your wallet balance is not reduced by this line.'
                     : 'To be recovered from your royalties – your wallet balance is not reduced by this line',
                 'notes' => $notes,
                 '_at' => $g['at']->getTimestamp(),
