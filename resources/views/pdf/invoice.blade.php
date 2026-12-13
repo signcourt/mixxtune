@@ -94,32 +94,88 @@
 <body>
 
 @if($isRecovery)
-    {{-- Advance-recovery invoices keep their own simple layout (W176/W177). --}}
+    {{-- W286 MIXXTUNE_ADVANCE_BILL_BY_LABEL: the label's own bill to the company for royalty that was adjusted
+         against an advance it had already received. Amounts come from the stored invoice; nothing is recalculated. --}}
+    @php
+        $w286Item = $invoice->items->first();
+        $w286Meta = (array) ($w286Item->meta ?? []);
+        $w286Amount = abs((float) ($w286Meta['total_taken'] ?? $invoice->net_payable ?? $invoice->total_amount));
+        $w286Plan = null; $w286Profile = null;
+        try {
+            $w286Plan = ! empty($w286Meta['recoupment_plan_id']) ? \Illuminate\Support\Facades\DB::table('recoupment_plans')->where('id', $w286Meta['recoupment_plan_id'])->first() : null;
+            $w286Profile = \App\Models\Finance\PayoutProfile::query()->where('user_id', $invoice->user_id)->first();
+        } catch (\Throwable $e) {
+        }
+        $w286Address = $billing['address'] ?? ($w286Profile ? implode(', ', array_filter([
+            $w286Profile->address_line_1 ?? null, $w286Profile->address_line_2 ?? null, $w286Profile->city ?? null,
+            $w286Profile->state ?? null, $w286Profile->postal_code ?? null,
+        ])) : '');
+        $w286Pan = $invoice->pan ?? ($billing['pan_number'] ?? ($w286Profile->pan_number ?? null));
+        $w286Gstin = $billerGstin ?: ($w286Profile->gst_number ?? null);
+        $w286Note = trim((string) preg_replace('/\s*\[recovery:\d+\]/', '', (string) $invoice->notes));
+        $w286What = $w286Item->description ?? 'Royalty adjusted against advance';
+        $w286What = preg_replace('/^Advance recovered against/', 'Royalty earnings adjusted against advance', (string) $w286What);
+    @endphp
     <div class="header">
         <table class="header-table"><tr>
-            <td><div class="fromname">{{ $companyName }}</div></td>
+            <td><div class="fromname">{{ $fromName }}</div></td>
             <td>
-                <div class="title">ADVANCE RECOVERY</div>
+                <div class="title">ROYALTY BILL</div>
                 <div class="number">{{ $invoice->invoice_number }}</div>
+                <div class="number">Adjusted against advance</div>
             </td>
         </tr></table>
     </div>
     <table class="party"><tr>
         <td>
-            <div class="label">Owner</div>
-            <strong>{{ $fromName }}</strong>
+            <div class="label">From</div>
+            <strong>{{ $fromName }}</strong><br>
+            @if(!empty($w286Address)){{ $w286Address }}<br>@endif
+            @if(!empty($invoice->billing_email)){{ $invoice->billing_email }}<br>@endif
+            @if(!empty($w286Pan))PAN: {{ $w286Pan }}<br>@endif
+            @if(!empty($w286Gstin))GSTIN: {{ $w286Gstin }}@endif
         </td>
         <td>
-            <div class="label">Document Date</div>
-            {{ $invoice->invoice_date?->format('d M Y') }}
+            <div class="label">Bill To</div>
+            <strong>{{ $companyName }}</strong><br>
+            @if(!empty($company['address'])){{ $company['address'] }}<br>@endif
+            @if(!empty($companyGstin))GSTIN: {{ $companyGstin }}<br>@endif
+            @if(!empty($company['pan_number']))PAN: {{ $company['pan_number'] }}@endif
         </td>
     </tr></table>
-    <table class="totals">
-        <tr class="net-row"><td>Amount Recovered</td><td class="right">{{ $fmt($invoice->net_payable) }}</td></tr>
+    <table class="ref" style="margin-top:12px;"><tr>
+        <td><div class="label">Bill date</div>{{ $invoice->invoice_date?->format('d M Y') }}</td>
+        <td><div class="label">Advance reference</div>{{ $w286Plan->plan_number ?? '—' }}</td>
+        <td><div class="label">Payment status</div>Adjusted against advance – nothing to pay</td>
+    </tr></table>
+    <div class="section-title">Bill Details</div>
+    <table class="items">
+        <thead><tr><th>Description</th><th class="right">Amount ({{ $currency }})</th></tr></thead>
+        <tbody><tr><td>{{ $w286What }}</td><td class="right">{{ number_format($w286Amount, 2) }}</td></tr></tbody>
     </table>
-    @if(!empty($invoice->notes))
-        <div class="footer">{{ $invoice->notes }}</div>
+    <table class="totals">
+        <tr><td>Bill total</td><td class="right" style="white-space:nowrap;">{{ $fmt($w286Amount) }}</td></tr>
+        <tr><td>Less: advance already received from {{ $companyName }}, adjusted against this bill</td><td class="right" style="white-space:nowrap;">− {{ $fmt($w286Amount) }}</td></tr>
+        <tr class="net-row"><td>Net payable now</td><td class="right" style="white-space:nowrap;">{{ $fmt(0) }}</td></tr>
+    </table>
+    @if($w286Plan || isset($w286Meta['outstanding_after']))
+        <div class="section-title">Advance Account</div>
+        <table class="ref"><tr>
+            <td><div class="label">Advance received</div>{{ $w286Plan ? $fmt($w286Plan->total_recoverable_amount) : '—' }}</td>
+            <td><div class="label">Adjusted by this bill</div>{{ $fmt($w286Amount) }}</td>
+            <td><div class="label">Advance still to adjust after this bill</div>{{ isset($w286Meta['outstanding_after']) ? $fmt($w286Meta['outstanding_after']) : '—' }}</td>
+        </tr></table>
     @endif
+    @if($forSuperAdmin && (float) ($w286Meta['advance_charge'] ?? 0) > 0)
+        <div class="admin-box">
+            <div class="label">Company copy only</div>
+            Applied to the advance: {{ $fmt($w286Meta['recovered_amount'] ?? 0) }} &nbsp;·&nbsp; Advance charge: {{ $fmt($w286Meta['advance_charge']) }}
+        </div>
+    @endif
+    <div class="footer">
+        @if($w286Note !== ''){{ $w286Note }} &nbsp;·&nbsp; @endif
+        This bill is raised by {{ $fromName }} on {{ $companyName }} for royalty that was settled against an advance already paid. No further payment is due on it.
+    </div>
 @else
 
 <div class="header">
