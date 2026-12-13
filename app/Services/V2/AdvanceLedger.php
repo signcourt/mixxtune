@@ -36,6 +36,8 @@ class AdvanceLedger
         'other' => 'Other cost',
     ];
 
+    public const GIVEN_IN_HISTORY = false;
+
     public static function ready(): bool
     {
         static $ok = null;
@@ -121,7 +123,9 @@ class AdvanceLedger
     {
         $inside = fn (Carbon $at) => ($after === null || $at->gt($after)) && ($upTo === null || $at->lte($upTo));
         $out = collect();
-        $given = self::given($userId)->filter(fn ($g) => $inside($g['at']));
+        /* W285 MIXXTUNE_ADVANCE_NOT_IN_HISTORY: owner's rule of 14 Dec - the amount given is NOT listed in the history
+           (next to its own recoveries it read as a second debt). It is shown on the "Advance being repaid" card. */
+        $given = self::GIVEN_IN_HISTORY ? self::given($userId)->filter(fn ($g) => $inside($g['at'])) : collect();
         $plans = self::plans($given->pluck('plan_id'));
         foreach ($given as $g) {
             $plan = $plans[$g['plan_id']] ?? null;
