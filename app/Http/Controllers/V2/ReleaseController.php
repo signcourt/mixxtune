@@ -68,19 +68,23 @@ class ReleaseController extends Controller
         }
 
         if ($role === 'label') {
-            $root = \App\Models\Core\Label::query()
+            /* W290 MIXXTUNE_ALL_OWNED_LABELS: every label this login owns, with its sub-labels - the same
+               labels whose releases it already sees in its release list (before: only the first one). */
+            $owned = \App\Models\Core\Label::query()
                 ->where('user_id', $user->id)
-                ->whereNull('parent_label_id')
                 ->whereNull('deleted_at')
-                ->first();
+                ->orderBy('id')
+                ->pluck('id');
 
-            if (!$root) {
+            if ($owned->isEmpty()) {
                 return collect();
             }
 
-            $ids = $hierarchy->visibleLabelIds(
-                (int) $root->id
-            );
+            $ids = collect();
+            foreach ($owned as $ownedId) {
+                $ids = $ids->merge($hierarchy->visibleLabelIds((int) $ownedId));
+            }
+            $ids = $ids->map(fn ($id) => (int) $id)->unique()->values();
 
             return \App\Models\Core\Label::query()
                 ->whereIn('id', $ids->all())
